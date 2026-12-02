@@ -1,18 +1,34 @@
 /**
  * Centralized API client for Vidyastra AI.
  * 
- * To integrate with your backend:
- * 1. Define 'VITE_API_URL' in your .env configuration (e.g., VITE_API_URL=http://localhost:5000/api)
- * 2. Set 'VITE_USE_MOCK=false' in your .env file.
+ * Backend API: http://localhost:5000/api
+ * AI Python Server: proxied through Node.js backend at /api/ai/*
  */
 
-const BASE_URL = import.meta.env.VITE_API_URL || 'http://localhost:5000/api';
+export const BASE_URL = (import.meta.env.VITE_API_URL || '/api').replace(/\/+$/, '');
+
+export function mediaUrl(value) {
+  if (!value || typeof value !== 'string') return '';
+  const origin = new URL(BASE_URL, window.location.origin).origin;
+  try {
+    const url = new URL(value, origin + '/');
+    return ['http:', 'https:'].includes(url.protocol) ? url.href : '';
+  } catch {
+    return '';
+  }
+}
+
+function clearSession() {
+  for (const key of ['token', 'currentUser', 'currentUserRole', 'currentUserName', 'currentUserId']) {
+    localStorage.removeItem(key);
+  }
+}
 
 // Helper to handle standard HTTP requests to the backend
-async function apiRequest(endpoint, options = {}) {
+export async function apiRequest(endpoint, options = {}) {
   const token = localStorage.getItem('token');
   const headers = {
-    'Content-Type': 'application/json',
+    ...(options.body && !(options.body instanceof FormData) ? { 'Content-Type': 'application/json' } : {}),
     ...(token ? { 'Authorization': `Bearer ${token}` } : {}),
     ...options.headers,
   };
@@ -23,14 +39,23 @@ async function apiRequest(endpoint, options = {}) {
   });
 
   if (!response.ok) {
+    if (response.status === 401 && token && !endpoint.startsWith('/auth/') && localStorage.getItem('token') === token) {
+      clearSession();
+      window.dispatchEvent(new Event('vidyastra-session-ended'));
+    }
     const errorData = await response.json().catch(() => ({}));
-    throw new Error(errorData.message || `Request failed with status ${response.status}`);
+    const error = new Error(errorData.message || errorData.errors?.[0]?.msg || 'Request failed with status ' + response.status);
+    error.status = response.status;
+    throw error;
   }
 
   return response.json();
 }
+
 const api = {
+  // ==========================================
   // --- AUTHENTICATION ENDPOINTS ---
+  // ==========================================
   login: async (username, password) => {
     const response = await apiRequest('/auth/login', {
       method: 'POST',
@@ -41,16 +66,22 @@ const api = {
       localStorage.setItem('currentUser', response.user.username);
       localStorage.setItem('currentUserRole', response.user.role);
       localStorage.setItem('currentUserName', response.user.name);
+      localStorage.setItem('currentUserId', response.user.id);
     }
     return response;
   },
 
-  forgotPassword: async (input) => {
+  forgotPassword: async (email) => {
     return apiRequest('/auth/forgot-password', {
       method: 'POST',
-      body: JSON.stringify({ input })
+      body: JSON.stringify({ email })
     });
   },
+
+  resetPassword: async (token, password) => apiRequest('/auth/reset-password', {
+    method: 'PUT',
+    body: JSON.stringify({ token, password })
+  }),
 
   logout: async () => {
     try {
@@ -58,15 +89,14 @@ const api = {
     } catch (e) {
       console.error('Logout error on server', e);
     } finally {
-      localStorage.removeItem('token');
-      localStorage.removeItem('currentUser');
-      localStorage.removeItem('currentUserRole');
-      localStorage.removeItem('currentUserName');
+      clearSession();
     }
     return { success: true };
   },
 
+  // ==========================================
   // --- STUDENT DASHBOARD ENDPOINTS ---
+  // ==========================================
   getStudentProfile: async () => {
     return apiRequest('/student/profile');
   },
@@ -75,13 +105,15 @@ const api = {
     return apiRequest('/student/courses');
   },
 
-  getStudentLectures: async () => {
-    return apiRequest('/student/lecture-library');
+  getStudentLectures: async options => {
+    return apiRequest('/student/lecture-library', options);
   },
 
   getStudentNotifications: async () => {
     return apiRequest('/student/notifications');
   },
+
+  markStudentNotificationsRead: async () => apiRequest('/student/notifications/read', { method: 'PATCH' }),
 
   submitStudentAssignment: async (assignmentId, submissionText) => {
     return apiRequest(`/student/assignments/submit/${assignmentId}`, {
@@ -90,9 +122,22 @@ const api = {
     });
   },
 
-  // --- TEACHER DASHBOARD ENDPOINTS ---
+  // ==========================================
+  // --- TEACHER/FACULTY DASHBOARD ENDPOINTS ---
+  // ==========================================
   getTeacherProfile: async () => {
     return apiRequest('/faculty/settings');
+  },
+
+  updateTeacherProfile: async (profileData) => {
+    return apiRequest('/faculty/settings', {
+      method: 'PUT',
+      body: JSON.stringify(profileData)
+    });
+  },
+
+  getFacultyAnalytics: async (options) => {
+    return apiRequest('/faculty/analytics', options);
   },
 
   getFacultyStudents: async () => {
@@ -100,21 +145,77 @@ const api = {
   },
 
   getFacultyAssignments: async () => {
-    return apiRequest('/faculty/assignments');
+    return apiRequest('/faculty/assignments?includePending=1');
+  },
+
+  createAssignment: async (course, title, description, dueDate, additionalCourses) => {
+    return apiRequest('/faculty/assignments', {
+      method: 'POST',
+      body: JSON.stringify({ course, title, description, dueDate, additionalCourses })
+    });
   },
 
   getFacultyProcessingCenter: async () => {
     return apiRequest('/faculty/processing-center');
   },
 
+  retryLectureProcessing: async (id) => apiRequest(`/faculty/processing-center/${id}/retry`, { method: 'POST' }),
+
+  uploadStaticDocument: async (file, course, title, additionalCourses = []) => {
+    const token = localStorage.getItem('token');
+    const formData = new FormData();
+    formData.append("document", file);
+    formData.append("additionalCourses", JSON.stringify(additionalCourses));
+    formData.append("course", course);
+    formData.append("title", title);
+
+    const response = await fetch(`${BASE_URL}/faculty/processing-center/upload-document`, {
+      method: 'POST',
+      headers: {
+        ...(token ? { 'Authorization': `Bearer ${token}` } : {})
+      },
+      body: formData
+    });
+
+    if (!response.ok) {
+      const errorData = await response.json().catch(() => ({}));
+      throw new Error(errorData.message || "Upload failed");
+    }
+
+    return response.json();
+  },
+
+  setLecturePublished: async (lectureId, published) => apiRequest(
+    `/student/lecture-library/${lectureId}/publication`, { method: 'PATCH', body: JSON.stringify({ published }) }
+  ),
+
+  deleteLecture: async (lectureId) => {
+    return apiRequest(`/student/lecture-library/${lectureId}`, {
+      method: 'DELETE'
+    });
+  },
+
   getFacultyMessages: async () => {
     return apiRequest('/faculty/messages');
   },
 
-  uploadLecture: async (courseCode, title, type, url) => {
-    return apiRequest(`/faculty/record-lecture`, {
+  replyFacultyMessage: async (id, text) => {
+    return apiRequest(`/faculty/messages/${id}/reply`, {
       method: 'POST',
-      body: JSON.stringify({ courseCode, title, type, url })
+      body: JSON.stringify({ text })
+    });
+  },
+
+  startLectureRecording: async (payload) => {
+    return apiRequest('/faculty/record-lecture/start', {
+      method: 'POST',
+      body: JSON.stringify(payload)
+    });
+  },
+
+  stopLectureRecording: async (recordingId) => {
+    return apiRequest(`/faculty/record-lecture/stop/${encodeURIComponent(recordingId)}`, {
+      method: 'PUT'
     });
   },
 
@@ -122,25 +223,28 @@ const api = {
     return apiRequest('/faculty/assignments');
   },
 
-  gradeSubmission: async (submissionId, marks, feedback) => {
-    return apiRequest(`/faculty/assignments/grade`, {
-      method: 'POST',
-      body: JSON.stringify({ submissionId, marks, feedback })
+  // FIXED: was POST to wrong path, now PUT to correct path with submissionId
+  gradeSubmission: async (submissionId, grade, feedback) => {
+    return apiRequest(`/faculty/assignments/${submissionId}/grade`, {
+      method: 'PUT',
+      body: JSON.stringify({ grade, feedback })
     });
   },
 
   createAnnouncement: async (title, content, courseCode) => {
-    return apiRequest('/teacher/announcements', {
+    return apiRequest('/faculty/messages/announcement', {
       method: 'POST',
       body: JSON.stringify({ title, content, courseCode })
     });
   },
 
   getAnnouncements: async () => {
-    return apiRequest('/teacher/announcements');
+    return apiRequest('/faculty/messages');
   },
 
+  // ==========================================
   // --- ADMIN DASHBOARD ENDPOINTS ---
+  // ==========================================
   getOverviewStats: async () => {
     return apiRequest('/admin/stats');
   },
@@ -182,6 +286,17 @@ const api = {
 
   getCourses: async () => {
     return apiRequest('/admin/courses');
+  },
+
+  getFacultyCourses: async () => {
+    return apiRequest('/faculty/courses');
+  },
+
+  updateFacultyCourse: async (courseId, updatedData) => {
+    return apiRequest(`/faculty/courses/${courseId}`, {
+      method: 'PUT',
+      body: JSON.stringify(updatedData)
+    });
   },
 
   addCourse: async (course) => {
@@ -246,7 +361,7 @@ const api = {
   },
 
   getAuditLogs: async () => {
-    return apiRequest('/admin/logs');
+    return apiRequest('/admin/system');
   },
 
   // --- CONTENT MODERATION ENDPOINTS ---
@@ -275,11 +390,14 @@ const api = {
     return apiRequest('/admin/analytics/model-ratios');
   },
 
+  // ==========================================
   // --- AI INTEGRATION / RAG ENDPOINTS ---
-  askAI: async (question) => {
-    return apiRequest('/student/tutor/ask', {
+  // All proxied through Node.js → Python FastAPI
+  // ==========================================
+  askAI: async (question, lectureId, history) => {
+    return apiRequest('/ai/ask', {
       method: 'POST',
-      body: JSON.stringify({ question })
+      body: JSON.stringify({ question, lectureId, history })
     });
   },
 
@@ -295,18 +413,63 @@ const api = {
     return apiRequest('/student/quiz');
   },
 
+  getStudentQuiz: async id => apiRequest(`/student/quiz/${encodeURIComponent(id)}`),
+
+  getActiveLiveQuizzes: async () => {
+    return apiRequest('/student/quiz/live');
+  },
+
+  generateAIQuiz: async (topic, difficulty) => {
+    return apiRequest('/student/quiz/generate', {
+      method: 'POST',
+      body: JSON.stringify({ topic, difficulty })
+    });
+  },
+
+  submitQuizAnswers: async (quizId, answers) => {
+    return apiRequest(`/student/quiz/submit/${quizId}`, {
+      method: 'POST',
+      body: JSON.stringify({ answers })
+    });
+  },
+
   getAIAssignment: async () => {
     return apiRequest('/student/assignments');
   },
 
-  getAIFlashcards: async () => {
-    return apiRequest('/ai/flashcards');
+  getAIHealth: async () => {
+    return apiRequest('/ai/health');
   },
 
-  processLectureVideo: async (videoPath) => {
-    return apiRequest('/ai/process-video', {
+  getAIMaterials: async (lectureId, options) => {
+    return apiRequest(`/ai/materials/${encodeURIComponent(lectureId)}`, options);
+  },
+
+  askFacultyCopilot: async (prompt, remember = false, chatId, history) => {
+    return apiRequest('/ai/copilot', {
       method: 'POST',
-      body: JSON.stringify({ video_path: videoPath })
+      body: JSON.stringify({ prompt, remember, chatId, history })
+    });
+  },
+
+  generateLiveTranscript: async (topic) => {
+    return apiRequest('/ai/live-transcript', {
+      method: 'POST',
+      body: JSON.stringify({ topic })
+    });
+  },
+
+  pushLiveQuiz: async (courseCode, topic, content) => {
+    return apiRequest('/faculty/live-class/push-quiz', {
+      method: 'POST',
+      body: JSON.stringify({ courseCode, topic, content })
+    });
+  },
+
+  updateStudentProfile: async (profileData) => {
+    return apiRequest('/student/profile', {
+      method: 'PUT',
+      body: JSON.stringify(profileData)
     });
   }
 };

@@ -1,4 +1,4 @@
-import React from 'react';
+import MobileActivity from './MobileActivity';
 import { 
   Users, 
   GraduationCap, 
@@ -16,7 +16,7 @@ const AdminHome = ({
   totalCourses,
   studentCount,
   facultyCount,
-  dailySessions,
+  dailySessions, activityMax,
   systemHealth,
   setActiveTab,
   setUserRoleFilter,
@@ -47,7 +47,7 @@ const AdminHome = ({
             <Users className="h-5 w-5" />
           </div>
           <div>
-            <div className="metric-value">{overviewStats ? (overviewStats.totalStudents + overviewStats.totalFaculty) : totalUsers}</div>
+            <div className="metric-value">{overviewStats ? overviewStats.totalUsers : totalUsers}</div>
             <div className="metric-label">Total Users</div>
           </div>
         </div>
@@ -58,7 +58,7 @@ const AdminHome = ({
           </div>
           <div>
             <div className="metric-value">{overviewStats ? overviewStats.totalStudents : studentCount}</div>
-            <div className="metric-label">Enrolled Students</div>
+            <div className="metric-label">Student accounts</div>
           </div>
         </div>
 
@@ -68,7 +68,7 @@ const AdminHome = ({
           </div>
           <div>
             <div className="metric-value">{overviewStats ? overviewStats.totalFaculty : facultyCount}</div>
-            <div className="metric-label">Active Faculty</div>
+            <div className="metric-label">Faculty accounts</div>
           </div>
         </div>
 
@@ -96,7 +96,8 @@ const AdminHome = ({
           </div>
 
           {/* SVG Line Chart for AI calls */}
-          <div style={{ width: '100%', height: '200px', margin: '10px 0' }}>
+          <MobileActivity rows={dailySessions} />
+          <div className={dailySessions?.length ? 'desktop-activity-chart' : undefined} style={{ width: '100%', height: '200px', margin: '10px 0' }}>
             {dailySessions && dailySessions.length > 0 ? (
               <svg viewBox="0 0 500 200" width="100%" height="100%" style={{ overflow: 'visible' }}>
                 {/* Grid Lines */}
@@ -108,7 +109,7 @@ const AdminHome = ({
                 {/* X-axis labels */}
                 {dailySessions.map((m, idx) => {
                   const x = 40 + idx * 73;
-                  const dateObj = new Date(m.date);
+                  const dateObj = new Date(m.date + 'T12:00:00');
                   const dayName = dateObj.toLocaleDateString('en-US', { weekday: 'short' });
                   return (
                     <text key={idx} x={x} y="188" fill="#64748B" fontSize="10" textAnchor="middle" fontWeight="bold">
@@ -118,9 +119,9 @@ const AdminHome = ({
                 })}
 
                 {/* Y-axis labels */}
-                <text x="30" y="24" fill="#64748B" fontSize="10" textAnchor="end" fontWeight="bold">250</text>
-                <text x="30" y="74" fill="#64748B" fontSize="10" textAnchor="end" fontWeight="bold">166</text>
-                <text x="30" y="124" fill="#64748B" fontSize="10" textAnchor="end" fontWeight="bold">83</text>
+                <text x="30" y="24" fill="#64748B" fontSize="10" textAnchor="end" fontWeight="bold">{activityMax}</text>
+                <text x="30" y="74" fill="#64748B" fontSize="10" textAnchor="end" fontWeight="bold">{2 * activityMax / 3}</text>
+                <text x="30" y="124" fill="#64748B" fontSize="10" textAnchor="end" fontWeight="bold">{activityMax / 3}</text>
                 <text x="30" y="174" fill="#64748B" fontSize="10" textAnchor="end" fontWeight="bold">0</text>
 
                 {/* Gradient definition for fill */}
@@ -150,7 +151,7 @@ const AdminHome = ({
                 {/* Data Dots */}
                 {dailySessions.map((m, idx) => {
                   const x = 40 + idx * 73;
-                  const y = 170 - (m.activeSessions / 250) * 150;
+                  const y = 170 - (m.activeSessions / activityMax) * 150;
                   return <circle key={idx} cx={x} cy={y} r="4.5" fill="#4F46E5" stroke="white" strokeWidth="2" />;
                 })}
               </svg>
@@ -164,7 +165,7 @@ const AdminHome = ({
           <div style={{ display: 'flex', justifyContent: 'center', gap: '24px', marginTop: '16px', fontSize: '13px' }}>
             <span style={{ display: 'flex', alignItems: 'center', gap: '8px' }}>
               <span style={{ width: '10px', height: '10px', borderRadius: '50%', backgroundColor: 'var(--primary)' }} />
-              <strong style={{ color: 'var(--text)' }}>AI Summaries & Chat Queries Count</strong>
+              <strong style={{ color: 'var(--text)' }}>Notes, quizzes, conversations and recordings</strong>
             </span>
           </div>
         </div>
@@ -196,7 +197,7 @@ const AdminHome = ({
             </div>
 
             <div className="health-item-row">
-              <span className="health-label">Gemini AI Engine</span>
+              <span className="health-label">AI worker</span>
               <span className="health-status-indicator">
                 <span style={{ width: '8px', height: '8px', borderRadius: '50%', backgroundColor: systemHealth?.llmEndpoint === 'Operational' ? '#10B981' : '#EF4444' }} />
                 {systemHealth?.llmEndpoint || 'Offline'}
@@ -204,18 +205,18 @@ const AdminHome = ({
             </div>
 
             <div className="health-item-row">
-              <span className="health-label">S3 Cloud Storage</span>
+              <span className="health-label">Lecture file storage</span>
               <span className="health-status-indicator">
-                <span style={{ width: '8px', height: '8px', borderRadius: '50%', backgroundColor: '#94A3B8' }} />
-                Not Monitored
+                <span style={{ width: '8px', height: '8px', borderRadius: '50%', backgroundColor: systemHealth?.storage === 'Available' ? '#10B981' : '#94A3B8' }} />
+                {systemHealth?.storage || 'Checking…'}
               </span>
             </div>
 
             <div className="health-item-row">
               <span className="health-label">SMTP Mail Gateway</span>
               <span className="health-status-indicator">
-                <span style={{ width: '8px', height: '8px', borderRadius: '50%', backgroundColor: '#94A3B8' }} />
-                Not Monitored
+                <span style={{ width: '8px', height: '8px', borderRadius: '50%', backgroundColor: systemHealth?.smtp === 'Configured' ? '#10B981' : '#94A3B8' }} />
+                {systemHealth?.smtp || 'Checking…'}
               </span>
             </div>
           </div>

@@ -1,77 +1,54 @@
-const Settings = require("./SettingsModel");
+const Settings = require('./SettingsModel');
+const User = require('../../Auth/userModel');
+const AppError = require('../../../common/utils/AppError');
 
-// Get all settings
+async function settingsFor(user) {
+  const account = await User.findById(user.id).select('name email department').lean();
+  return Settings.findOneAndUpdate({ facultyId: user.id }, { $setOnInsert: {
+    name: account.name, email: account.email, department: account.department || '',
+    office: '', phone: '', smsAlerts: false, autoGrader: false
+  } }, { new: true, upsert: true });
+}
+
+function ownSettings(req) {
+  if (!/^[a-f0-9]{24}$/i.test(req.params.id)) throw new AppError('Invalid profile ID.', 400);
+  return { _id: req.params.id, facultyId: req.user.id };
+}
+
 exports.getAllSettings = async (req, res) => {
-    try {
-        const settings = await Settings.find();
-        res.status(200).json(settings);
-    } catch (err) {
-        res.status(500).json({ message: err.message });
-    }
+  res.json({ success: true, data: await settingsFor(req.user) });
 };
 
-// Get settings by ID
 exports.getSettingsById = async (req, res) => {
-    try {
-        const settings = await Settings.findById(req.params.id);
-
-        if (!settings)
-            return res.status(404).json({
-                message: "Settings not found"
-            });
-
-        res.status(200).json(settings);
-
-    } catch (err) {
-        res.status(500).json({ message: err.message });
-    }
+  const settings = await Settings.findOne(ownSettings(req));
+  if (!settings) throw new AppError('Profile not found.', 404);
+  res.json(settings);
 };
 
-// Create settings
-exports.createSettings = async (req, res) => {
-    try {
-        const settings = new Settings(req.body);
-
-        await settings.save();
-
-        res.status(201).json(settings);
-
-    } catch (err) {
-        res.status(500).json({ message: err.message });
-    }
-};
-
-// Update settings
 exports.updateSettings = async (req, res) => {
-    try {
-        const settings = await Settings.findByIdAndUpdate(
-            req.params.id,
-            req.body,
-            { new: true }
-        );
-
-        if (!settings)
-            return res.status(404).json({
-                message: "Settings not found"
-            });
-
-        res.status(200).json(settings);
-
-    } catch (err) {
-        res.status(500).json({ message: err.message });
+  const updates = {};
+  for (const key of ['name', 'office', 'phone']) {
+    if (!Object.hasOwn(req.body, key)) continue;
+    if (typeof req.body[key] !== 'string' || req.body[key].length > 200 || (key === 'name' && !req.body[key].trim())) {
+      throw new AppError('Enter a valid ' + key + '.', 400);
     }
+    updates[key] = req.body[key].trim();
+  }
+  for (const key of ['autoGrader', 'smsAlerts']) {
+    if (!Object.hasOwn(req.body, key)) continue;
+    if (typeof req.body[key] !== 'boolean') throw new AppError('Invalid preference.', 400);
+    updates[key] = req.body[key];
+  }
+  const settings = await settingsFor(req.user);
+  const updated = await Settings.findOneAndUpdate({ _id: settings._id, facultyId: req.user.id },
+    { $set: updates }, { new: true, runValidators: true });
+  res.json({ success: true, data: updated });
 };
 
-// Delete settings
+exports.createSettings = exports.updateSettings;
+
 exports.deleteSettings = async (req, res) => {
-    try {
-        await Settings.findByIdAndDelete(req.params.id);
-
-        res.status(200).json({
-            message: "Settings deleted successfully"
-        });
-
-    } catch (err) {
-        res.status(500).json({ message: err.message });
-    }
+  const settings = await Settings.findOneAndDelete(ownSettings(req));
+  if (!settings) throw new AppError('Profile not found.', 404);
+  res.json({ message: 'Faculty preferences reset.' });
 };

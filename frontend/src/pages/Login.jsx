@@ -13,6 +13,7 @@ const Login = ({ onLogin, onNavigate }) => {
     return code;
   });
   const [errorMsg, setErrorMsg] = useState('');
+  const [signingIn, setSigningIn] = useState(false);
   const canvasRef = useRef(null);
 
   const generateCaptcha = () => {
@@ -20,7 +21,6 @@ const Login = ({ onLogin, onNavigate }) => {
     let code = '';
     for (let i = 0; i < 5; i++) code += chars.charAt(Math.floor(Math.random() * chars.length));
     setCaptchaCode(code);
-    setErrorMsg('');
   };
 
   const drawCaptcha = () => {
@@ -67,6 +67,8 @@ const Login = ({ onLogin, onNavigate }) => {
       generateCaptcha(); setCaptchaInput(''); return;
     }
     try {
+      setSigningIn(true);
+      setErrorMsg('');
       const res = await api.login(username, password);
       if (res.success) {
         onLogin(res.user.role, res.user.name);
@@ -75,6 +77,8 @@ const Login = ({ onLogin, onNavigate }) => {
       }
     } catch (err) {
       setErrorMsg(err.message || 'Login failed');
+    } finally {
+      setSigningIn(false);
     }
   };
 
@@ -100,27 +104,27 @@ const Login = ({ onLogin, onNavigate }) => {
           <form onSubmit={handleSubmit}>
             <div className="form-group">
               <label htmlFor="username" style={{ fontWeight: 600, color: '#4b5563' }}>Username:</label>
-              <input type="text" className="form-control" id="username" placeholder="Enter Username" value={username} onChange={e => setUsername(e.target.value)} style={{ borderRadius: '6px', height: '38px' }} />
+              <input type="text" className="form-control" id="username" autoComplete="username" autoCapitalize="none" placeholder="Enter Username" value={username} onChange={e => setUsername(e.target.value)} style={{ borderRadius: '6px', height: '38px' }} />
             </div>
             <div className="form-group">
               <label htmlFor="pwd" style={{ fontWeight: 600, color: '#4b5563' }}>Password:</label>
-              <input type="password" className="form-control" id="pwd" placeholder="Enter Password" value={password} onChange={e => setPassword(e.target.value)} style={{ borderRadius: '6px', height: '38px' }} />
+              <input type="password" className="form-control" id="pwd" autoComplete="current-password" placeholder="Enter Password" value={password} onChange={e => setPassword(e.target.value)} style={{ borderRadius: '6px', height: '38px' }} />
             </div>
             <div className="form-group" style={{ marginBottom: '12px' }}>
-              <label style={{ fontWeight: 600, color: '#4b5563', display: 'block' }}>CAPTCHA:</label>
+              <label htmlFor="captcha" style={{ fontWeight: 600, color: '#4b5563', display: 'block' }}>CAPTCHA:</label>
               <div style={{ display: 'flex', alignItems: 'center', gap: '12px' }}>
                 <canvas ref={canvasRef} width="130" height="45" className="captcha-canvas" onClick={generateCaptcha} title="Click to refresh" />
-                <button type="button" className="btn btn-default" onClick={generateCaptcha} style={{ height: '45px', borderRadius: '6px' }} title="Refresh">
+                <button type="button" className="btn btn-default" onClick={generateCaptcha} style={{ height: '45px', borderRadius: '6px' }} title="Refresh" aria-label="Refresh CAPTCHA">
                   <span className="glyphicon glyphicon-refresh"></span>
                 </button>
               </div>
             </div>
             <div className="form-group">
-              <input type="text" className="form-control" id="captcha" placeholder="Enter Captcha Here" value={captchaInput} onChange={e => setCaptchaInput(e.target.value)} style={{ borderRadius: '6px', height: '38px' }} />
+              <input type="text" className="form-control" id="captcha" autoComplete="off" autoCapitalize="none" placeholder="Enter Captcha Here" value={captchaInput} onChange={e => setCaptchaInput(e.target.value)} style={{ borderRadius: '6px', height: '38px' }} />
             </div>
             <br />
-            <button type="submit" className="btn btn-primary" style={{ width: '100%', borderRadius: '8px', fontSize: '15px', fontWeight: 'bold', height: '42px', backgroundColor: '#003A6A', border: 'none' }}>
-              Login
+            <button type="submit" disabled={signingIn} className="btn btn-primary" style={{ width: '100%', borderRadius: '8px', fontSize: '15px', fontWeight: 'bold', height: '42px', backgroundColor: '#003A6A', border: 'none' }}>
+              {signingIn ? 'Signing in…' : 'Login'}
             </button>
             <br /><br />
             <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}>

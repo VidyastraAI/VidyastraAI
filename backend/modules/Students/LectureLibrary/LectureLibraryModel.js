@@ -17,9 +17,15 @@ const lectureLibrarySchema = new mongoose.Schema(
         required: true
     },
 
+    facultyId: String,
+    jobId: String,
+    collectionName: String,
+    published: { type: Boolean, default: true },
+    moderationStatus: { type: String, enum: ["Pending", "Approved", "Rejected"] },
+
     resourceType: {
         type: String,
-        enum: ["PDF", "VIDEO", "NOTES"],
+        enum: ["PDF", "DOCX", "VIDEO", "NOTES"],
         required: true
     },
 
@@ -33,6 +39,8 @@ const lectureLibrarySchema = new mongoose.Schema(
         default: Date.now
     }
 });
+
+lectureLibrarySchema.index({ courseCode: 1, resourceType: 1, published: 1 });
 
 module.exports = mongoose.model(
     "StudentsLectureLibrary",

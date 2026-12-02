@@ -2,18 +2,14 @@ torch
 torchvision
 torchaudio
 transformers
-accelerate
 sentence-transformers
 chromadb
 faster-whisper
+av
 openai-whisper
 pillow
 opencv-python
-paddleocr
-paddlepaddle
-qwen-vl-utils
 einops
-timm
 ffmpeg-python
 scenedetect
 numpy
@@ -26,3 +22,6 @@ tqdm
 pydantic
 python-dotenv
 requests
+google-genai
+easyocr
+PyPDF2>=3,<4

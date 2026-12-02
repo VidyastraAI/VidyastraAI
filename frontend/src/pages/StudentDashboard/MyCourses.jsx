@@ -1,4 +1,3 @@
-import React from 'react';
 
 const MyCourses = ({
   courses,
@@ -14,7 +13,7 @@ const MyCourses = ({
           <div key={idx} className="course-fancy-card">
             <div className={`course-fancy-header bg-gradient-to-br ${course.bgGradient}`}>
               <span className="text-white text-xs font-bold bg-white/20 px-2.5 py-1 rounded" style={{ display: 'inline-block', marginBottom: '8px' }}>
-                {course.code}
+                {course.code}{course.status === 'Completed' && ' · Completed'}
               </span>
               <h3 style={{ fontSize: '16px', fontWeight: '700', margin: 0 }}>{course.name}</h3>
               <p style={{ color: 'rgba(255,255,255,0.8)', fontSize: '12px', marginTop: '6px' }}>Instructor: {course.instructor}</p>
@@ -40,7 +39,7 @@ const MyCourses = ({
               <div style={{ display: 'flex', gap: '8px', marginTop: '8px' }}>
                 <button 
                   onClick={() => {
-                    setLectureFilter(course.category);
+                    setLectureFilter(course.code);
                     setActiveTab('lectures');
                     triggerToast(`Displaying lectures for ${course.name}`);
                   }}
@@ -50,7 +49,7 @@ const MyCourses = ({
                 </button>
                 <button 
                   onClick={() => {
-                    setQuizTopic(course.category);
+                    setQuizTopic(course.name);
                     setActiveTab('quiz');
                     triggerToast(`Preparing quiz workspace for ${course.name}`);
                   }}

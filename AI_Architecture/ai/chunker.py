@@ -67,38 +67,21 @@ class LectureChunker:
         text
     ):
 
-        paragraphs = text.split("\n")
-
         chunks = []
-
-        current_chunk = ""
-
-        for para in paragraphs:
-
-            if (
-                len(current_chunk)
-                + len(para)
-                < self.chunk_size
-            ):
-
-                current_chunk += (
-                    para + "\n"
-                )
-
+        current = ""
+        for paragraph in text.splitlines():
+            if len(paragraph) > self.chunk_size:
+                if current.strip():
+                    chunks.append(current.strip())
+                current = ""
+                chunks.extend(self.chunk_text(paragraph))
+            elif len(current) + len(paragraph) + 1 > self.chunk_size:
+                chunks.append(current.strip())
+                current = paragraph
             else:
-
-                chunks.append(
-                    current_chunk
-                )
-
-                current_chunk = para
-
-        if current_chunk:
-
-            chunks.append(
-                current_chunk
-            )
-
+                current = (current + "\n" + paragraph).strip()
+        if current:
+            chunks.append(current)
         return chunks
 
     def create_chunk_objects(

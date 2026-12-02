@@ -13,6 +13,7 @@ const settingsSchema = new mongoose.Schema(
       required: true,
       trim: true,
       lowercase: true,
+      default: "admin@vidyastra.ai",
     },
 
     smtpHost: {
@@ -44,8 +45,10 @@ const settingsSchema = new mongoose.Schema(
 
     requireEmailVerification: {
       type: Boolean,
-      default: true,
+      default: false,
     },
+
+    requireMaterialReview: { type: Boolean, default: false },
 
     moderationAlerts: {
       type: Boolean,
@@ -54,6 +57,7 @@ const settingsSchema = new mongoose.Schema(
   },
   {
     timestamps: true,
+    toJSON: { transform(doc, value) { value.smtpPassConfigured = Boolean(value.smtpPass); delete value.smtpPass; return value; } },
   }
 );
 

@@ -376,6 +376,13 @@ html, body {
   overflow-y: auto;
 }
 
+@media (max-width: 768px) {
+  .modal-box {
+    padding: 20px;
+    width: 95%;
+  }
+}
+
 .modal-box-lg {
   max-width: 680px;
 }

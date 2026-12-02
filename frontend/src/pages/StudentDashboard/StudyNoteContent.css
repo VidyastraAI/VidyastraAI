@@ -1,0 +1,33 @@
+.study-note-content {
+  background: var(--surface, #f8fafc);
+  border: 1px solid var(--border);
+  border-radius: 8px;
+  padding: clamp(12px, 3vw, 22px);
+  line-height: 1.65;
+  color: var(--text);
+  overflow-wrap: anywhere;
+  min-width: 0;
+}
+.study-note-content :is(h3, h4, h5, h6) {
+  font-weight: 750;
+  line-height: 1.25;
+  margin: 1.1em 0 .55em;
+}
+.study-note-content h3 { font-size: 1.45rem; }
+.study-note-content h4 { font-size: 1.16rem; }
+.study-note-content h5 { font-size: 1.04rem; }
+.study-note-content > :first-child { margin-top: 0; }
+.study-note-content p { margin: .65em 0; white-space: pre-line; }
+.study-note-content :is(ul, ol) { margin: .5em 0; padding-inline-start: 1.55em; }
+.study-note-content ul { list-style: disc outside; }
+.study-note-content ol { list-style: decimal outside; }
+.study-note-content li { margin: .25em 0; }
+.study-note-content li > ul { list-style: circle outside; }
+.study-note-content hr { border: 0; border-top: 1px solid var(--border); margin: 1.2em 0; }
+.study-note-content code { background: color-mix(in srgb, var(--text) 7%, transparent); border-radius: 4px; padding: .1em .3em; font-size: .9em; }
+.study-note-content pre { overflow-x: auto; padding: 12px; border: 1px solid var(--border); border-radius: 6px; }
+.study-note-content pre code { display: block; min-width: max-content; white-space: pre; padding: 0; background: none; }
+.study-note-table { overflow-x: auto; }
+.study-note-table table { border-collapse: collapse; width: 100%; }
+.study-note-table :is(th, td) { text-align: start; vertical-align: top; border: 1px solid var(--border); padding: .55em .7em; min-width: 7em; }
+.study-note-table th { background: color-mix(in srgb, var(--text) 7%, transparent); font-weight: 700; }

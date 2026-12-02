@@ -15,6 +15,8 @@ const QuestionSchema = new mongoose.Schema({
         required: true
     },
 
+    explanation: { type: String, default: "" },
+
     studentAnswer: {
         type: String,
         default: ""
@@ -27,6 +29,7 @@ const QuestionSchema = new mongoose.Schema({
 });
 
 const AIQuizSchema = new mongoose.Schema({
+    sourceQuizId: mongoose.Schema.Types.ObjectId,
 
     studentId: {
         type: String,
@@ -71,4 +74,5 @@ const AIQuizSchema = new mongoose.Schema({
     timestamps:true
 });
 
+AIQuizSchema.index({ studentId: 1, createdAt: -1 });
 module.exports = mongoose.model("StudentsAIQuiz", AIQuizSchema);

@@ -1,78 +1,31 @@
 const ModerationItem = require('./ContentModerationModel');
-const Course = require('../CourseManagement/CourseManagementModel');
+const Lecture = require('../../Students/LectureLibrary/LectureLibraryModel');
+const AppError = require('../../../common/utils/AppError');
+const { serializeLecture } = require('../../../common/utils/lectureAccess');
 
-// @desc    Get pending moderation queue
-// @route   GET /api/admin/content-moderation/queue
-// @access  Private/Admin
-const getModerationQueue = async (req, res, next) => {
-  try {
-    const queue = await ModerationItem.find({ status: 'Pending' }).sort({ createdAt: -1 });
-    res.status(200).json(queue);
-  } catch (err) {
-    next(err);
-  }
+exports.getModerationQueue = async (req, res) => {
+  const [legacy, lectures] = await Promise.all([
+    ModerationItem.find({ status: 'Pending' }).lean(),
+    Lecture.find({ moderationStatus: 'Pending', published: false })
+  ]);
+  res.json([...legacy, ...lectures.map(item => ({
+    _id: item._id, title: item.title, type: item.resourceType, course: item.courseCode,
+    submittedBy: item.facultyName, date: item.uploadDate, size: '—', resourceUrl: serializeLecture(item, req.user).resourceUrl
+  }))].sort((a, b) => new Date(b.date) - new Date(a.date)));
 };
 
-// @desc    Approve moderation item
-// @route   POST /api/admin/content-moderation/approve/:id
-// @access  Private/Admin
-const approveResource = async (req, res, next) => {
-  try {
-    const item = await ModerationItem.findById(req.params.id);
-    if (!item) {
-      return res.status(404).json({ message: "Moderation item not found." });
-    }
+async function decide(req, res, approve) {
+  const status = approve ? 'Approved' : 'Rejected';
+  const lecture = await Lecture.findOneAndUpdate({ _id: req.params.id, moderationStatus: 'Pending', published: false },
+    { $set: { moderationStatus: status, published: approve } }, { new: true });
+  if (lecture) return res.json({ success: true, item: lecture });
+  const legacy = await ModerationItem.findOne({ _id: req.params.id, status: 'Pending' });
+  if (!legacy) throw new AppError('This submission has already been reviewed or no longer exists.', 409);
+  if (approve) throw new AppError('This older submission has no linked upload. Ask the instructor to submit the original file for review.', 409);
+  const result = await ModerationItem.updateOne({ _id: legacy._id, status: 'Pending' }, { status });
+  if (!result.modifiedCount) throw new AppError('This submission has already been reviewed.', 409);
+  res.json({ success: true });
+}
 
-    item.status = 'Approved';
-    await item.save();
-
-    // Optionally publish to target course lectures list
-    const targetCourse = await Course.findOne({ code: item.course });
-    if (targetCourse) {
-      targetCourse.lectures.push({
-        title: item.title,
-        type: item.type,
-        date: item.date,
-        url: '#'
-      });
-      await targetCourse.save();
-    }
-
-    res.status(200).json({
-      success: true,
-      message: `Resource "${item.title}" successfully approved and published.`,
-      item
-    });
-  } catch (err) {
-    next(err);
-  }
-};
-
-// @desc    Reject moderation item
-// @route   POST /api/admin/content-moderation/reject/:id
-// @access  Private/Admin
-const rejectResource = async (req, res, next) => {
-  try {
-    const item = await ModerationItem.findById(req.params.id);
-    if (!item) {
-      return res.status(404).json({ message: "Moderation item not found." });
-    }
-
-    item.status = 'Rejected';
-    await item.save();
-
-    res.status(200).json({
-      success: true,
-      message: `Resource "${item.title}" rejected.`,
-      item
-    });
-  } catch (err) {
-    next(err);
-  }
-};
-
-module.exports = {
-  getModerationQueue,
-  approveResource,
-  rejectResource
-};
+exports.approveResource = (req, res) => decide(req, res, true);
+exports.rejectResource = (req, res) => decide(req, res, false);

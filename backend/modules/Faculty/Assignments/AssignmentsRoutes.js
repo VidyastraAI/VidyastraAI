@@ -1,31 +1,13 @@
 const express = require("express");
-
 const router = express.Router();
-
-const {
-    getAllAssignments,
-    getAssignmentById,
-    gradeAssignment,
-    deleteAssignment
-} = require("./AssignmentsController");
-
+const { getAllAssignments, createAssignment, getAssignmentById, gradeAssignment, deleteAssignment } = require("./AssignmentsController");
+const { protect, authorize } = require("../../../common/middlewares/authMiddleware");
 
 // Faculty Assignment Routes
-
-
-// Get all assignments
-router.get("/", getAllAssignments);
-
-// Get single assignment
-
-router.get("/:id", getAssignmentById);
-
-// Grade Assignment
-
-router.put("/:id/grade", gradeAssignment);
-
-// Delete Assignment (Optional)
-
-router.delete("/:id", deleteAssignment);
+router.get("/", protect, authorize(["teacher"]), getAllAssignments);
+router.post("/", protect, authorize(["teacher"]), createAssignment);
+router.get("/:id", protect, authorize(["teacher"]), getAssignmentById);
+router.put("/:id/grade", protect, authorize(["teacher"]), gradeAssignment);
+router.delete("/:id", protect, authorize(["teacher"]), deleteAssignment);
 
 module.exports = router;

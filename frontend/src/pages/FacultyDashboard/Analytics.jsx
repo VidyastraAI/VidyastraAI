@@ -1,38 +1,54 @@
-import React from 'react';
-import { TrendingUp } from 'lucide-react';
+import { useEffect, useState } from 'react';
+import { Activity, BookOpen, ClipboardList, Film, RefreshCw, Users } from 'lucide-react';
+import api from '../../services/api';
+import '../dashboard-panels.css';
 
-const Analytics = () => {
-  return (
-    <div className="view-fade-in">
-      <div style={{ display: 'flex', flexDirection: 'column', gap: '24px' }}>
-        <div className="gorgeous-card">
-          <h3 className="section-header-title">
-            <TrendingUp className="h-4 w-4 text-indigo-500" /> Attendance Engagement Metric
-          </h3>
-          
-          <div className="chart-svg-container" style={{ display: 'flex', alignItems: 'flex-end', justifyContent: 'space-between', gap: '20px' }}>
-            {[
-              { day: 'Mon', hrs: 88, height: '88%' },
-              { day: 'Tue', hrs: 92, height: '92%' },
-              { day: 'Wed', hrs: 85, height: '85%' },
-              { day: 'Thu', hrs: 95, height: '95%' },
-              { day: 'Fri', hrs: 90, height: '90%' },
-              { day: 'Sat', hrs: 75, height: '75%' },
-              { day: 'Sun', hrs: 82, height: '82%' }
-            ].map((item, idx) => (
-              <div key={idx} style={{ display: 'flex', flexDirection: 'column', alignItems: 'center', flex: 1 }}>
-                <span style={{ fontSize: '11px', fontWeight: '700', marginBottom: '8px' }}>{item.hrs}%</span>
-                <div style={{ width: '100%', height: '110px', backgroundColor: '#E2E8F0', borderRadius: '4px', position: 'relative', display: 'flex', alignItems: 'flex-end' }}>
-                  <div style={{ width: '100%', height: item.height, background: 'linear-gradient(to top, var(--primary) 0%, #818CF8 100%)', borderRadius: '4px' }} />
-                </div>
-                <span style={{ fontSize: '12px', color: 'var(--text-muted)', marginTop: '8px', fontWeight: '500' }}>{item.day}</span>
-              </div>
-            ))}
-          </div>
-        </div>
-      </div>
+export default function Analytics() {
+  const [data, setData] = useState(null);
+  const [error, setError] = useState('');
+  const [loading, setLoading] = useState(true);
+  const [revision, setRevision] = useState(0);
+  const [selected, setSelected] = useState('');
+  useEffect(() => {
+    const controller = new AbortController();
+    api.getFacultyAnalytics({ signal: controller.signal }).then(result => setData(result.data))
+      .catch(err => { if (!controller.signal.aborted) setError(err.message); })
+      .finally(() => { if (!controller.signal.aborted) setLoading(false); });
+    return () => controller.abort();
+  }, [revision]);
+  const all = data?.courses || [];
+  const course = all.find(row => row.code === selected);
+  const rows = course ? [course] : all;
+  const sum = key => rows.reduce((n, row) => n + row[key], 0);
+  const pct = course ? course.attendance : data?.averageAttendance;
+  const count = course ? course.attendanceRecords : data?.attendanceRecords;
+  const stats = [
+    [Users, 'Enrolled students', course ? course.students : data?.totalStudents, course ? course.code : (data?.totalCourses ?? 0) + ' assigned courses'],
+    [Activity, 'Average attendance', pct == null ? '—' : pct + '%', count ? 'Based on ' + count + (count === 1 ? ' student' : ' students') : 'No attendance recorded'],
+    [ClipboardList, 'Awaiting grading', sum('submitted'), 'Submitted assignments'],
+    [Film, 'Published recordings', sum('recordings'), 'Available to students']
+  ];
+  return <section className="panel-stack" aria-label="Teaching analytics">
+    <div className="panel-tools">
+      <label className="panel-select">Course <select aria-label="Filter by course" value={course?.code || ''} onChange={e => setSelected(e.target.value)}>
+        <option value="">All my courses</option>{all.map(c => <option key={c.code} value={c.code}>{c.code} · {c.name}</option>)}
+      </select></label>
+      <button className="panel-button" type="button" disabled={loading} onClick={() => { setLoading(true); setError(''); setRevision(v => v + 1); }}><RefreshCw size={15}/>{loading ? 'Loading…' : 'Refresh'}</button>
     </div>
-  );
-};
-
-export default Analytics;
+    {error && <p className="panel-alert" role="alert">{error}</p>}
+    {data && <>
+      <div className="teaching-stats">{stats.map(([Icon, label, value, hint]) => <article className="gorgeous-card teaching-stat" key={label}>
+        <div className="panel-stat-label"><Icon size={17}/>{label}</div><strong>{value}</strong><small>{hint}</small>
+      </article>)}</div>
+      <div className="gorgeous-card"><h2 className="panel-heading"><BookOpen/>Course performance</h2>
+        {rows.length ? <div className="panel-table-scroll"><table className="panel-table">
+          <thead><tr><th scope="col">Course</th><th scope="col">Students</th><th scope="col">Course attendance</th><th scope="col">Awaiting submission</th><th scope="col">To grade</th><th scope="col">Graded</th></tr></thead>
+          <tbody>{rows.map(row => <tr key={row.code}><th scope="row"><strong>{row.name}</strong><small>{row.code}</small></th><td data-label="Students">{row.students}</td>
+            <td data-label="Attendance">{row.attendance == null ? 'No course record' : <div className="attendance-result"><meter min={0} max={100} value={row.attendance} aria-label={row.code + ' attendance'}/><span>{row.attendance}%</span></div>}</td>
+            <td data-label="Awaiting submission">{row.pending}</td><td data-label="To grade">{row.submitted}</td><td data-label="Graded">{row.reviewed}</td></tr>)}</tbody>
+        </table></div> : <p className="panel-muted">Course performance will appear when a course is assigned to your account.</p>}
+      </div>
+      {!course && <p className="panel-muted">Completed processing jobs in your courses: {data.completedLectures}.</p>}
+    </>}
+  </section>;
+}

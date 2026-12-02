@@ -1,13 +1,11 @@
-import React from 'react';
+import MobileActivity from './MobileActivity';
 import { Users, Cpu } from 'lucide-react';
 
 const AnalyticsReports = ({
   dailySessions,
   sessionsPointsList,
   modelRatios,
-  geminiPercent,
-  whisperPercent,
-  summarizerPercent
+  activityMax
 }) => {
   return (
     <div className="animate-fade-in" style={{ display: 'flex', flexDirection: 'column', gap: '24px' }}>
@@ -16,9 +14,10 @@ const AnalyticsReports = ({
         <div className="gorgeous-card">
           <h3 className="section-header-title">
             <Users className="h-5 w-5 text-indigo-600" />
-            <span>Daily Active Sessions</span>
+            <span>Learning activities created per day</span>
           </h3>
-          <div style={{ width: '100%', height: '220px', margin: '20px 0' }}>
+          <MobileActivity rows={dailySessions} />
+          <div className={dailySessions?.length ? 'desktop-activity-chart' : undefined} style={{ width: '100%', height: '220px', margin: '20px 0' }}>
             {dailySessions && dailySessions.length > 0 ? (
               <svg viewBox="0 0 500 220" width="100%" height="100%">
                 <line x1="40" y1="20" x2="480" y2="20" stroke="#E2E8F0" strokeWidth="1" />
@@ -36,12 +35,12 @@ const AnalyticsReports = ({
                 />
                 {dailySessions.map((m, idx) => {
                   const x = 40 + idx * 73;
-                  const y = 170 - (m.activeSessions / 250) * 150;
+                  const y = 170 - (m.activeSessions / activityMax) * 150;
                   return <circle key={idx} cx={x} cy={y} r="4" fill="#10B981" />;
                 })}
                 {dailySessions.map((m, idx) => {
                   const x = 40 + idx * 73;
-                  const dateObj = new Date(m.date);
+                  const dateObj = new Date(m.date + 'T12:00:00');
                   const formattedDate = dateObj.toLocaleDateString('en-US', { day: '2-digit', month: 'short' });
                   return (
                     <text key={idx} x={x} y="195" fill="#64748B" fontSize="9" textAnchor="middle">
@@ -62,35 +61,18 @@ const AnalyticsReports = ({
         <div className="gorgeous-card">
           <h3 className="section-header-title">
             <Cpu className="h-5 w-5 text-indigo-600" />
-            <span>AI Model API Call Ratios</span>
+            <span>Model calls since worker startup</span>
           </h3>
           <div style={{ width: '100%', height: '220px', margin: '20px 0', display: 'flex', alignItems: 'center', justifyContent: 'center' }}>
             {modelRatios ? (
               <>
-                <svg viewBox="0 0 200 200" width="160" height="160">
-                  {/* Pie segments (Circle Dasharray math) */}
-                  {/* Segment 1: Gemini */}
-                  <circle cx="100" cy="100" r="70" fill="none" stroke="#4F46E5" strokeWidth="30" strokeDasharray="439.8" strokeDashoffset="0" transform="rotate(-90 100 100)" />
-                  {/* Segment 2: Whisper */}
-                  <circle cx="100" cy="100" r="70" fill="none" stroke="#10B981" strokeWidth="30" strokeDasharray="439.8" strokeDashoffset={- (geminiPercent / 100) * 439.8} transform="rotate(-90 100 100)" />
-                  {/* Segment 3: Summarizer */}
-                  <circle cx="100" cy="100" r="70" fill="none" stroke="#F59E0B" strokeWidth="30" strokeDasharray="439.8" strokeDashoffset={- ((geminiPercent + whisperPercent) / 100) * 439.8} transform="rotate(-90 100 100)" />
-                </svg>
-
-                <div style={{ display: 'flex', flexDirection: 'column', gap: '8px', fontSize: '12px', marginLeft: '24px' }}>
-                  <div style={{ display: 'flex', alignItems: 'center', gap: '6px' }}>
-                    <span style={{ width: '8px', height: '8px', borderRadius: '50%', backgroundColor: '#4F46E5' }} />
-                    <span>Gemini Flash ({geminiPercent}%)</span>
-                  </div>
-                  <div style={{ display: 'flex', alignItems: 'center', gap: '6px' }}>
-                    <span style={{ width: '8px', height: '8px', borderRadius: '50%', backgroundColor: '#10B981' }} />
-                    <span>Whisper ASR ({whisperPercent}%)</span>
-                  </div>
-                  <div style={{ display: 'flex', alignItems: 'center', gap: '6px' }}>
-                    <span style={{ width: '8px', height: '8px', borderRadius: '50%', backgroundColor: '#F59E0B' }} />
-                    <span>Summarizer ({summarizerPercent}%)</span>
-                  </div>
-                </div>
+                {modelRatios.totalCalls ? <div style={{ width: '90%' }}>
+                  {Object.entries({ gemini: 'Gemini generation', local: 'Local generation', whisper: 'Whisper transcription' }).map(([key, label]) =>
+                    <div key={key} style={{ marginBottom: 12 }}>
+                      <label htmlFor={'usage-' + key}>{label} · {modelRatios.counts[key]} calls ({modelRatios.ratios[key]}%)</label>
+                      <progress id={'usage-' + key} style={{ width: '100%' }} value={modelRatios.counts[key]} max={modelRatios.totalCalls} />
+                    </div>)}
+                </div> : <p>No model calls recorded since startup.</p>}
               </>
             ) : (
               <div style={{ color: 'var(--text-muted)' }}>

@@ -1,4 +1,4 @@
-import React, { useEffect, useState } from 'react';
+import { useEffect, useState } from 'react';
 import { TrendingUp, BookOpenCheck, AlertCircle, Loader } from 'lucide-react';
 import api from '../../services/api';
 
@@ -6,7 +6,6 @@ const ProgressAnalytics = ({
   setLectureFilter,
   setActiveTab,
   triggerToast,
-  setExpandedNoteId
 }) => {
   const [progressData, setProgressData] = useState([]);
   const [loading, setLoading] = useState(true);
@@ -71,7 +70,16 @@ const ProgressAnalytics = ({
             <TrendingUp className="h-4 w-4 text-indigo-500" /> Course Completion Overview
           </h3>
 
-          <div className="chart-svg-container" style={{ display: 'flex', alignItems: 'flex-end', justifyContent: 'space-around', gap: '16px' }}>
+          <ul className="mobile-class-progress" aria-label="Course completion by subject">
+            {progressData.map(item => (
+              <li key={item.courseCode}>
+                <div><strong>{item.courseCode}</strong><span>{item.completionPercentage ?? 0}%</span></div>
+                <progress aria-label={item.courseCode + ' completion'} value={item.completionPercentage ?? 0} max={100} />
+              </li>
+            ))}
+          </ul>
+
+          <div className="chart-svg-container desktop-course-progress" style={{ display: 'flex', alignItems: 'flex-end', justifyContent: 'space-around', gap: '16px' }}>
             {progressData.map((item, idx) => {
               const colors = ['#4F46E5', '#10B981', '#F59E0B', '#EF4444', '#8B5CF6', '#EC4899'];
               const heightPct = `${Math.max(5, item.completionPercentage ?? 0)}%`;
@@ -142,9 +150,10 @@ const ProgressAnalytics = ({
                         {area.completionPercentage ?? 0}% Completion — Needs Attention
                       </h4>
                       <p style={{ fontSize: '12px', color: isRed ? '#7F1D1D' : '#78350F', margin: '4px 0 10px 0', lineHeight: 1.4 }}>
-                        Quiz Score: {area.quizScore ?? 0} | Attendance: {area.attendancePercentage ?? 0}% | Assignment Score: {area.assignmentScore ?? 0}
+                        Quiz: {area.quizScore == null ? '—' : `${area.quizScore}%`} ·
+                        Assignment: {area.assignmentScore == null ? '—' : `${area.assignmentScore}%`}
                       </p>
-                      <button
+                      <button className="progress-review-action"
                         onClick={() => {
                           setLectureFilter(area.courseCode);
                           setActiveTab('lectures');

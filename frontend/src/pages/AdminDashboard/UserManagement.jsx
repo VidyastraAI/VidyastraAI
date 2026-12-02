@@ -1,4 +1,3 @@
-import React from 'react';
 import { Search, Plus } from 'lucide-react';
 import api from '../../services/api';
 
@@ -48,8 +47,8 @@ const UserManagement = ({
       </div>
 
       {/* Roster Table */}
-      <div className="premium-table-container">
-        <table className="premium-table">
+      <div className="premium-table-container mobile-cards-table">
+        <table className="premium-table" role="table">
           <thead>
             <tr>
               <th>Full Name</th>
@@ -70,26 +69,28 @@ const UserManagement = ({
             ) : (
               filteredUsers.map((item) => (
                 <tr key={item.id}>
-                  <td>
+                  <td data-label="Name" data-mobile-primary="true">
                     <strong style={{ color: 'var(--text)' }}>{item.name}</strong>
                   </td>
-                  <td style={{ color: '#475569' }}>{item.email}</td>
-                  <td>
+                  <td data-label="Email" style={{ color: '#475569' }}>{item.email}</td>
+                  <td data-label="Role">
                     <span className={`badge-role ${item.role.toLowerCase()}`}>
                       {item.role}
                     </span>
                   </td>
-                  <td style={{ fontSize: '13px', color: 'var(--text-muted)' }}>
+                  <td data-label="Identifier" style={{ fontSize: '13px', color: 'var(--text-muted)' }}>
                     {item.role === 'Student' && `Roll: ${item.roll}`}
                     {item.role === 'Faculty' && `Dept: ${item.dept}`}
+                    {item.academicClass && <div>{item.academicClass.split(':').join(' · ')}</div>}
+                    {item.role === 'Faculty' && item.teachingCourses?.length > 0 && <div>{item.teachingCourses.length} teaching assignments</div>}
                     {item.role === 'Admin' && 'System Access'}
                   </td>
-                  <td>
+                  <td data-label="Account status">
                     <span className={`badge-status ${item.status.toLowerCase()}`}>
                       {item.status}
                     </span>
                   </td>
-                  <td style={{ textAlign: 'right' }}>
+                  <td data-label="Actions" data-mobile-action="true" style={{ textAlign: 'right' }}>
                     <button 
                       className="btn-action-small"
                       title="Edit user details"

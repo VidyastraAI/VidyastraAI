@@ -1,11 +1,9 @@
 const express = require("express");
-
 const router = express.Router();
+const { getProfile, updateProfile } = require("./ProfileController");
+const { protect, authorize } = require("../../../common/middlewares/authMiddleware");
 
-const {
-    getProfile
-} = require("./ProfileController");
-
-router.get("/", getProfile);
+router.get("/", protect, authorize(["student"]), getProfile);
+router.put("/", protect, authorize(["student"]), updateProfile);
 
 module.exports = router;

@@ -1,11 +1,32 @@
 const Notification = require("./NotificationsModel");
+const Settings = require('../Settings/SettingsModel');
+const Lecture = require('../../Students/LectureLibrary/LectureLibraryModel');
+const LegacyItem = require('../ContentModeration/ContentModerationModel');
+
+async function recordPendingAlerts() {
+    const preferences = await Settings.findOne({}).select('moderationAlerts').lean();
+    if (preferences?.moderationAlerts === false) return;
+    const [lectures, legacy] = await Promise.all([
+        Lecture.find({ moderationStatus: 'Pending', published: false }).select('title').lean(),
+        LegacyItem.find({ status: 'Pending' }).select('title').lean()
+    ]);
+    const operations = [...lectures, ...legacy].map(item => ({ updateOne: {
+        filter: { eventKey: 'review-' + item._id },
+        update: { $setOnInsert: { text: 'Awaiting review: ' + item.title, type: 'info', read: false } },
+        upsert: true
+    } }));
+    if (operations.length) await Notification.bulkWrite(operations, { ordered: false }).catch(error => {
+        if (!error.writeErrors?.length || error.writeErrors.some(item => item.code !== 11000)) throw error;
+    });
+}
 
 // @desc    Get all notifications
 // @route   GET /api/admin/notifications
 // @access  Private/Admin
 const getNotifications = async (req, res, next) => {
     try {
-        const notifications = await Notification.find().sort({ createdAt: -1 });
+        await recordPendingAlerts();
+        const notifications = await Notification.find({ dismissed: { $ne: true } }).sort({ createdAt: -1 });
         res.status(200).json(notifications);
     } catch (err) {
         next(err);
@@ -96,7 +117,7 @@ const deleteNotification = async (req, res, next) => {
             });
         }
 
-        await notification.deleteOne();
+        await notification.updateOne({ dismissed: true, read: true });
 
         res.status(200).json({
             success: true,

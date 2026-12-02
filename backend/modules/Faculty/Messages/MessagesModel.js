@@ -20,6 +20,9 @@ const MessageSchema = new mongoose.Schema(
 
 const ConversationSchema = new mongoose.Schema(
 {
+    studentId: { type: String, index: true },
+    facultyId: { type: String, index: true },
+    courseCode: String,
     studentName: {
         type: String,
         required: true

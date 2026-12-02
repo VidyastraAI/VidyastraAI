@@ -15,7 +15,7 @@ const SettingsSchema = new mongoose.Schema(
 
     department: {
         type: String,
-        required: true
+        default: ""
     },
 
     email: {

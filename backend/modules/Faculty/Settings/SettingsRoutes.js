@@ -1,23 +1,12 @@
 const express = require("express");
-
 const router = express.Router();
+const { getAllSettings, getSettingsById, createSettings, updateSettings, deleteSettings } = require("./SettingsController");
+const { protect, authorize } = require("../../../common/middlewares/authMiddleware");
 
-const {
-    getAllSettings,
-    getSettingsById,
-    createSettings,
-    updateSettings,
-    deleteSettings
-} = require("./SettingsController");
-
-router.get("/", getAllSettings);
-
-router.get("/:id", getSettingsById);
-
-router.post("/", createSettings);
-
-router.put("/:id", updateSettings);
-
-router.delete("/:id", deleteSettings);
+router.get("/", protect, authorize(["teacher"]), getAllSettings);
+router.get("/:id", protect, authorize(["teacher"]), getSettingsById);
+router.post("/", protect, authorize(["teacher"]), createSettings);
+router.put("/", protect, authorize(["teacher"]), updateSettings);
+router.delete("/:id", protect, authorize(["teacher"]), deleteSettings);
 
 module.exports = router;

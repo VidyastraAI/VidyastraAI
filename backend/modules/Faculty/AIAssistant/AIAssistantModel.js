@@ -4,13 +4,14 @@ const aiAssistantSchema = new mongoose.Schema(
   {
     model: {
       type: String,
-      default: "Gemini 2.5 Pro",
+      default: "auto",
       trim: true,
     },
 
     provider: {
       type: String,
-      default: "Google Gemini",
+      default: "auto",
+      enum: ["auto", "gemini", "local"],
       trim: true,
     },
 
@@ -22,12 +23,12 @@ const aiAssistantSchema = new mongoose.Schema(
 
     temperature: {
       type: Number,
-      default: 0.7,
+      default: 0.4, min: 0, max: 1,
     },
 
     maxTokens: {
       type: Number,
-      default: 2048,
+      default: 1200, min: 512, max: 2048,
     },
 
     conversationHistory: {
@@ -35,6 +36,16 @@ const aiAssistantSchema = new mongoose.Schema(
       default: true,
     },
 
+    history: {
+      type: [{ _id: false, sender: String, text: String, time: Date }],
+      default: [], select: false
+    },
+    historyEpoch: { type: String, default: "" },
+    conversations: {
+      type: [{ _id: false, id: String, title: String, updatedAt: Date,
+        messages: [{ _id: false, sender: String, text: String, time: Date }] }],
+      default: [], select: false,
+    },
     status: {
       type: String,
       enum: ["Active", "Inactive"],

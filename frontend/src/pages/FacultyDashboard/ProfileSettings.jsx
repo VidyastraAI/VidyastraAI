@@ -1,4 +1,3 @@
-import React from 'react';
 
 const ProfileSettings = ({
   profile,
@@ -10,10 +9,10 @@ const ProfileSettings = ({
       <div className="settings-grid">
         <div className="profile-side-card">
           <div className="profile-avatar-large">
-            SV
+            {profile.name.split(/\s+/).slice(0, 2).map(part => part[0]).join('')}
           </div>
           <h3 style={{ fontSize: '18px', fontWeight: '700', margin: '0 0 4px 0', color: 'var(--text)' }}>{profile.name}</h3>
-          <span style={{ fontSize: '12px', color: 'var(--text-muted)', display: 'block', fontWeight: '600' }}>Faculty ID: CSE-FAC-8822</span>
+          <span style={{ fontSize: '12px', color: 'var(--text-muted)', display: 'block', fontWeight: '600' }}>Faculty ID: {profile.facultyId || 'Loading…'}</span>
           
           <div style={{ borderTop: '1px solid var(--border)', marginTop: '20px', paddingTop: '20px', textAlign: 'left', display: 'flex', flexDirection: 'column', gap: '12px' }}>
             <div>
@@ -61,6 +60,7 @@ const ProfileSettings = ({
               <label className="settings-form-label">Contact Mobile</label>
               <input 
                 type="text" 
+                placeholder="+91…"
                 value={profile.phone}
                 onChange={(e) => setProfile({ ...profile, phone: e.target.value })}
                 className="settings-input-control" 
@@ -72,7 +72,7 @@ const ProfileSettings = ({
               <div className="form-toggle-row">
                 <div>
                   <span style={{ fontSize: '13px', fontWeight: '600' }}>Direct SMS Notifications</span>
-                  <p style={{ margin: 0, fontSize: '11px', color: 'var(--text-muted)' }}>Get SMS alerts when students submit assignments</p>
+                  <p style={{ margin: 0, fontSize: '11px', color: 'var(--text-muted)' }}>Text me when a student submits work. Use a phone number with a country code.</p>
                 </div>
                 <input 
                   type="checkbox" 
@@ -85,7 +85,7 @@ const ProfileSettings = ({
               <div className="form-toggle-row">
                 <div>
                   <span style={{ fontSize: '13px', fontWeight: '600' }}>AI Automated Grading Suggestions</span>
-                  <p style={{ margin: 0, fontSize: '11px', color: 'var(--text-muted)' }}>Pre-fill grading scores based on code compilation drafts</p>
+                  <p style={{ margin: 0, fontSize: '11px', color: 'var(--text-muted)' }}>Offer an AI feedback draft when reviewing submitted work.</p>
                 </div>
                 <input 
                   type="checkbox" 

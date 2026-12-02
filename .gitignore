@@ -13,7 +13,10 @@ backend/.env
 # AI Generated Data
 AI_Architecture/uploads/
 AI_Architecture/outputs/
+AI_Architecture/.service-token
 AI_Architecture/vectordb/
+backend/uploads/
+backend/backups/
 
 # Build Files
 frontend/dist/
@@ -27,3 +30,23 @@ __pycache__/
 
 # Logs
 *.log
+/logs/
+
+# Media Files (avoid committing large lecture files)
+*.wav
+*.mp3
+*.mp4
+!backend/fixtures/sample_lecture.mp4
+*.webm
+*.avi
+*.mov
+
+# Python Virtual Environments
+venv/
+.venv/
+*/venv/
+*/.venv/
+
+# OS Specific
+.DS_Store
+Thumbs.db

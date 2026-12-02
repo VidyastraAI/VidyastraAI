@@ -1,4 +1,3 @@
-import React from 'react';
 import { 
   GraduationCap, 
   BookOpen, 
@@ -7,8 +6,6 @@ import {
   Award, 
   Clock, 
   TrendingUp, 
-  FileText, 
-  ClipboardList, 
   Sparkles 
 } from 'lucide-react';
 
@@ -20,9 +17,8 @@ const StudentHome = ({
   lectureProgressPercent,
   quizScorePoints,
   setActiveTab,
-  setLectureFilter,
-  setQuizTopic,
-  triggerToast
+  activeLiveQuizzes = [],
+  startLiveQuiz
 }) => {
   return (
     <div className="view-fade-in">
@@ -38,6 +34,47 @@ const StudentHome = ({
         </div>
         <GraduationCap className="gradient-banner-bg-sparks" />
       </div>
+
+      {/* Live quiz alert pushed by teacher */}
+      {activeLiveQuizzes && activeLiveQuizzes.length > 0 && (
+        <div className="gorgeous-card" style={{
+          background: 'linear-gradient(135deg, #EF4444 0%, #F59E0B 100%)',
+          color: 'white',
+          marginBottom: '24px',
+          border: 'none',
+          display: 'flex',
+          justifyContent: 'space-between',
+          alignItems: 'center',
+          padding: '20px 24px',
+          boxShadow: '0 10px 15px -3px rgba(239, 68, 68, 0.3)'
+        }}>
+          <div>
+            <h3 style={{ margin: '0 0 4px 0', fontSize: '16px', fontWeight: '800', display: 'flex', alignItems: 'center', gap: '8px' }}>
+              <span className="record-dot-blinking" style={{ backgroundColor: 'white' }} />
+              LIVE ASSESSMENT ACTIVE
+            </h3>
+            <p style={{ margin: 0, fontSize: '13px', opacity: 0.9 }}>
+              Your instructor has pushed a live class quiz: <strong>{activeLiveQuizzes[0].title}</strong>. Check your understanding now!
+            </p>
+          </div>
+          <button 
+            onClick={() => startLiveQuiz && startLiveQuiz(activeLiveQuizzes[0])}
+            className="btn-join-class"
+            style={{
+              backgroundColor: 'white',
+              color: '#D97706',
+              border: 'none',
+              fontWeight: '700',
+              padding: '10px 20px',
+              borderRadius: '6px',
+              cursor: 'pointer',
+              boxShadow: '0 4px 6px -1px rgba(0, 0, 0, 0.1)'
+            }}
+          >
+            Start Live Quiz ✦
+          </button>
+        </div>
+      )}
 
       {/* Metric Cards Grid */}
       <div className="metrics-grid">
@@ -56,7 +93,7 @@ const StudentHome = ({
             <Check className="h-5 w-5" />
           </div>
           <div>
-            <div className="metric-value">92%</div>
+            <div className="metric-value">{profile.attendance == null ? '—' : `${profile.attendance}%`}</div>
             <div className="metric-label">Average Attendance</div>
           </div>
         </div>
@@ -76,7 +113,7 @@ const StudentHome = ({
             <Award className="h-5 w-5" />
           </div>
           <div>
-            <div className="metric-value">{quizScorePoints} pts</div>
+            <div className="metric-value">{quizScorePoints}</div>
             <div className="metric-label">AI Quiz Score</div>
           </div>
         </div>
@@ -90,8 +127,8 @@ const StudentHome = ({
             <h3 className="section-header-title">
               <Clock className="h-4 w-4 text-indigo-500" /> Upcoming Classes
             </h3>
-            <div className="fancy-table-container">
-              <table className="fancy-table">
+            <div className="fancy-table-container mobile-cards-table">
+              <table className="fancy-table" role="table">
                 <thead>
                   <tr>
                     <th>Class/Subject</th>
@@ -104,14 +141,14 @@ const StudentHome = ({
                   {courses && courses.length > 0 ? (
                     courses.slice(0, 3).map((course, idx) => (
                       <tr key={idx}>
-                        <td>
+                        <td data-label="Subject" data-mobile-primary="true">
                           <span style={{ fontWeight: '700', color: '#1E293B' }}>{course.name}</span>
                           <span style={{ fontSize: '11px', display: 'block', color: 'var(--text-muted)' }}>{course.code} • {course.category || 'Theory'}</span>
                         </td>
-                        <td>{course.schedule || 'TBA'}</td>
-                        <td>{course.instructor || 'TBA'}</td>
-                        <td>
-                          <button className="btn-join-class" onClick={() => triggerToast(`Navigating to ${course.name} module...`, "success")}>
+                        <td data-label="Time slot">{course.schedule || 'TBA'}</td>
+                        <td data-label="Instructor">{course.instructor || 'TBA'}</td>
+                        <td data-label="Action" data-mobile-action="true">
+                          <button className="btn-join-class" onClick={() => setActiveTab('courses')}>
                             Access Course
                           </button>
                         </td>

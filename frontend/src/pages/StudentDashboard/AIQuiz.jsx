@@ -1,4 +1,3 @@
-import React from 'react';
 import { Sparkles, X, BookOpenCheck } from 'lucide-react';
 
 const AIQuiz = ({
@@ -7,13 +6,19 @@ const AIQuiz = ({
   quizDifficulty,
   setQuizDifficulty,
   quizGenerating,
+  quizError,
+  quizCourses,
+  activeQuizTitle,
+  resumeQuiz,
   startAiQuizGeneration,
   aiQuizActive,
   setAiQuizActive,
   activeQuizQuestions,
   selectedAnswers,
   quizSubmitted,
+  quizSaving,
   quizScore,
+  savedMarks,
   selectAnswer,
   handleSubmitQuiz,
   practiceQuizzes
@@ -32,17 +37,16 @@ const AIQuiz = ({
           
           <div style={{ display: 'flex', flexWrap: 'wrap', gap: '12px', alignItems: 'center' }}>
             <div style={{ display: 'flex', flexDirection: 'column', gap: '4px' }}>
-              <label style={{ fontSize: '11px', fontWeight: '700', color: '#D8B4FE', textTransform: 'uppercase' }}>Select Syllabus Topic</label>
-              <select 
+              <label htmlFor="practice-topic" style={{ fontSize: '11px', fontWeight: '700', color: '#D8B4FE', textTransform: 'uppercase' }}>Topic</label>
+              <input id="practice-topic" list="practice-topics" maxLength={200} disabled={quizGenerating}
                 value={quizTopic} 
                 onChange={(e) => setQuizTopic(e.target.value)}
                 style={{ height: '36px', borderRadius: '6px', border: 'none', padding: '0 8px', fontSize: '12px', outline: 'none', minWidth: '150px', backgroundColor: 'rgba(255,255,255,0.2)', color: 'white', fontWeight: '600' }}
-              >
-                <option value="DSA" style={{ color: '#000' }}>Data Structures (DSA)</option>
-                <option value="DBMS" style={{ color: '#000' }}>Database Systems (DBMS)</option>
-                <option value="OS" style={{ color: '#000' }}>Operating Systems (OS)</option>
-                <option value="CN" style={{ color: '#000' }}>Computer Networks (CN)</option>
-              </select>
+              />
+              <datalist id="practice-topics">
+                {quizCourses.map(course => <option key={course.id} value={course.name} />)}
+                <option value="Binary search" />
+              </datalist>
             </div>
 
             <div style={{ display: 'flex', flexDirection: 'column', gap: '4px' }}>
@@ -52,6 +56,7 @@ const AIQuiz = ({
                   <button
                     key={diff}
                     onClick={() => setQuizDifficulty(diff)}
+                    disabled={quizGenerating}
                     style={{
                       height: '36px',
                       padding: '0 12px',
@@ -73,13 +78,15 @@ const AIQuiz = ({
 
             <button 
               onClick={startAiQuizGeneration}
-              disabled={quizGenerating}
+              disabled={quizGenerating || !quizTopic.trim()}
               className="btn-ai-spark"
               style={{ alignSelf: 'flex-end', height: '36px', boxShadow: 'none', background: '#FFFFFF', color: '#7C3AED' }}
             >
               {quizGenerating ? 'Generating Quiz...' : 'Generate Quiz ✦'}
             </button>
           </div>
+          {quizGenerating && <p role="status" style={{ color: 'white' }}>Generating three questions…</p>}
+          {quizError && <p role="alert" style={{ color: 'white', fontWeight: 600 }}>{quizError}</p>}
         </div>
         <Sparkles className="gradient-banner-bg-sparks" style={{ color: '#C084FC', opacity: 0.25 }} />
       </div>
@@ -90,7 +97,7 @@ const AIQuiz = ({
           <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', borderBottom: '1px solid var(--border)', paddingBottom: '16px', marginBottom: '16px' }}>
             <div style={{ display: 'flex', alignItems: 'center', gap: '8px' }}>
               <Sparkles className="h-5 w-5 text-purple-600" />
-              <h3 style={{ margin: 0, fontWeight: '700', fontSize: '16px' }}>Live AI Generated Practice: {quizTopic} ({quizDifficulty})</h3>
+              <h3 style={{ margin: 0, fontWeight: '700', fontSize: '16px' }}>{activeQuizTitle}</h3>
             </div>
             <button 
               onClick={() => setAiQuizActive(false)}
@@ -107,7 +114,7 @@ const AIQuiz = ({
                   <span style={{ color: 'var(--primary)' }}>Q{qIdx + 1}.</span> {q.question}
                 </h4>
                 
-                <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: '8px' }}>
+                <div className="quiz-answer-options" style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: '8px' }}>
                   {q.options.map((option, oIdx) => {
                     const isSelected = selectedAnswers[qIdx] === oIdx;
                     const isCorrect = q.correct === oIdx;
@@ -166,7 +173,7 @@ const AIQuiz = ({
               {quizSubmitted ? (
                 <div style={{ display: 'flex', alignItems: 'center', gap: '16px' }}>
                   <span style={{ fontSize: '14px', fontWeight: '700' }}>
-                    Final Score: {quizScore} / {activeQuizQuestions.length} Correct
+                    Final score: {savedMarks || `${quizScore} / ${activeQuizQuestions.length} correct`}
                   </span>
                   <button 
                     className="btn-join-class"
@@ -181,9 +188,10 @@ const AIQuiz = ({
                 <button 
                   className="btn-join-class" 
                   onClick={handleSubmitQuiz}
+                  disabled={quizSaving}
                   style={{ background: 'linear-gradient(135deg, #7C3AED 0%, #4F46E5 100%)' }}
                 >
-                  Submit Quiz Answers
+                  {quizSaving ? 'Saving answers…' : 'Submit Quiz Answers'}
                 </button>
               )}
             </div>
@@ -196,8 +204,8 @@ const AIQuiz = ({
         <h3 className="section-header-title">
           <BookOpenCheck className="h-4 w-4 text-indigo-500" /> Syllabus Practice Tests
         </h3>
-        <div className="fancy-table-container">
-          <table className="fancy-table">
+        <div className="fancy-table-container mobile-cards-table">
+          <table className="fancy-table" role="table">
             <thead>
               <tr>
                 <th>Quiz Name</th>
@@ -210,16 +218,16 @@ const AIQuiz = ({
             <tbody>
               {practiceQuizzes.map((quiz) => (
                 <tr key={quiz.id}>
-                  <td>
+                  <td data-label="Quiz" data-mobile-primary="true">
                     <span style={{ fontWeight: '700', color: '#1E293B' }}>{quiz.title}</span>
                   </td>
-                  <td>
+                  <td data-label="Subject">
                     <span style={{ fontSize: '11px', fontWeight: '700', padding: '2px 8px', borderRadius: '4px', backgroundColor: '#EFF6FF', color: 'var(--primary)' }}>
                       {quiz.subject}
                     </span>
                   </td>
-                  <td>{quiz.questions} Qs</td>
-                  <td>
+                  <td data-label="Questions">{quiz.questions} Qs</td>
+                  <td data-label="Difficulty">
                     <span style={{
                       fontSize: '11px',
                       fontWeight: '600',
@@ -228,20 +236,18 @@ const AIQuiz = ({
                       {quiz.difficulty}
                     </span>
                   </td>
-                  <td>
+                  <td data-label="Action" data-mobile-action="true">
                     {quiz.taken ? (
-                      <span style={{ fontSize: '13px', color: 'var(--text-muted)', fontWeight: '600' }}>
-                        Score: {quiz.prevScore} (Taken)
-                      </span>
+                      <button className="btn-join-class" onClick={() => resumeQuiz(quiz.id)} disabled={quizSaving || quizGenerating}>
+                        Review score · {quiz.prevScore}
+                      </button>
                     ) : (
                       <button 
                         className="btn-join-class"
-                        onClick={() => {
-                          setQuizTopic(quiz.subject);
-                          startAiQuizGeneration();
-                        }}
+                        onClick={() => resumeQuiz(quiz.id)}
+                        disabled={quizGenerating || quizSaving}
                       >
-                        Start Quiz
+                        Open saved quiz
                       </button>
                     )}
                   </td>

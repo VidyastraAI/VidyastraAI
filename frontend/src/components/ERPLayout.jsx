@@ -2,7 +2,7 @@
 
 const ERPLayout = ({ children, user, onLogout, onNavigate, isPublic = false }) => {
   return (
-    <div style={{ display: 'flex', flexDirection: 'column', minHeight: '100vh', backgroundColor: '#e9ecef' }}>
+    <div className={isPublic ? 'erp-public-shell' : undefined} style={{ display: 'flex', flexDirection: 'column', minHeight: '100vh', backgroundColor: '#e9ecef' }}>
 
       {/* Yellow Strip + Header with Logo */}
       <div className="container-fluid" style={{ backgroundColor: '#003A6A', width: '100%', padding: '0 0 10px 0' }}>
@@ -21,7 +21,7 @@ const ERPLayout = ({ children, user, onLogout, onNavigate, isPublic = false }) =
                     if (onNavigate) onNavigate(isPublic ? 'login' : 'dashboard');
                   }}
                 >
-                  <img src="https://v1.nitj.ac.in/erp/Images/logo.png" alt="NIT Jalandhar" />
+                  <img src="/nit-jalandhar-header.png" width="688" height="100" alt="NIT Jalandhar" />
                 </a>
               </div>
 
@@ -35,7 +35,7 @@ const ERPLayout = ({ children, user, onLogout, onNavigate, isPublic = false }) =
                     if (onNavigate) onNavigate(isPublic ? 'login' : 'dashboard');
                   }}
                 >
-                  <img src="https://v1.nitj.ac.in/erp/Images/logo2.png" alt="NIT Jalandhar" />
+                  <img src="/nit-jalandhar-header-mobile.png" width="112" height="100" alt="NIT Jalandhar" />
                 </a>
                 <br />
                 <p style={{ width: '100%', fontFamily: 'Times New Roman', letterSpacing: '1px', fontSize: '22px', color: 'white', lineHeight: '30px', margin: '0' }}>

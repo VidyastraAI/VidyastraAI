@@ -1,5 +1,6 @@
-import React, { useState, useEffect, useRef } from 'react';
-import api from '../../services/api';
+import useMobileDrawer from '../../hooks/useMobileDrawer';
+import { useState, useEffect, useRef } from 'react';
+import api, { apiRequest } from '../../services/api';
 import { 
   GraduationCap, 
   LayoutDashboard, 
@@ -13,13 +14,13 @@ import {
   Settings, 
   LogOut, 
   Menu, 
-  X,
-  Plus
+  X
 } from 'lucide-react';
 
 // Subcomponents imports
 import AdminHome from './AdminHome';
 import UserManagement from './UserManagement';
+import { AcademicPlacement } from './AcademicClasses';
 import CourseManagement from './CourseManagement';
 import ContentModeration from './ContentModeration';
 import AIManager from './AIManager';
@@ -32,6 +33,7 @@ const AdminLayout = ({ user, onLogout }) => {
   // Navigation & UI States
   const [activeTab, setActiveTab] = useState('dashboard');
   const [sidebarOpen, setSidebarOpen] = useState(false);
+  useMobileDrawer(sidebarOpen, setSidebarOpen);
   const [toast, setToast] = useState(null);
 
   // Users Directory State
@@ -76,29 +78,18 @@ const AdminLayout = ({ user, onLogout }) => {
 
   // AI Inference & Latency State
   const [aiSettings, setAiSettings] = useState(null);
+  const [aiSettingsError, setAiSettingsError] = useState('');
 
   // Database-backed Admin States
   const [overviewStats, setOverviewStats] = useState(null);
   const [systemHealth, setSystemHealth] = useState(null);
+  const [systemInfo, setSystemInfo] = useState(null);
   const [dailySessions, setDailySessions] = useState([]);
   const [modelRatios, setModelRatios] = useState(null);
 
   // System Logs & Backups Console State
   const [terminalLogs, setTerminalLogs] = useState([]);
   const [isBackupRunning, setIsBackupRunning] = useState(false);
-
-  // Settings Fields
-  const [settingsForm, setSettingsForm] = useState({
-    siteTitle: '',
-    adminEmail: '',
-    smtpHost: '',
-    smtpPort: '',
-    smtpUser: '',
-    smtpPass: '',
-    notifyOnNewUsers: false,
-    requireEmailVerification: false,
-    moderationAlerts: false
-  });
 
   // Scroll to bottom of terminal console
   const terminalEndRef = useRef(null);
@@ -140,12 +131,15 @@ const AdminLayout = ({ user, onLogout }) => {
   };
 
   useEffect(() => {
-    fetchOverviewStats();
-    fetchSystemHealth();
-
-    // Poll system health every 15 seconds to keep dashboard alive
+    const initial = setTimeout(() => {
+      fetchOverviewStats();
+      fetchSystemHealth();
+    }, 0);
     const interval = setInterval(fetchSystemHealth, 15000);
-    return () => clearInterval(interval);
+    return () => {
+      clearTimeout(initial);
+      clearInterval(interval);
+    };
   }, []);
 
   const fetchCourses = async () => {
@@ -162,12 +156,6 @@ const AdminLayout = ({ user, onLogout }) => {
       console.error("Failed to load courses:", err);
     }
   };
-
-  useEffect(() => {
-    if (activeTab === 'courses' || activeTab === 'dashboard') {
-      fetchCourses();
-    }
-  }, [activeTab]);
 
   const fetchUsers = async () => {
     try {
@@ -187,12 +175,6 @@ const AdminLayout = ({ user, onLogout }) => {
     }
   };
 
-  useEffect(() => {
-    if (activeTab === 'users' || activeTab === 'dashboard') {
-      fetchUsers();
-    }
-  }, [activeTab]);
-
   const fetchModerationQueue = async () => {
     try {
       const queue = await api.getModerationQueue();
@@ -202,69 +184,56 @@ const AdminLayout = ({ user, onLogout }) => {
     }
   };
 
-  useEffect(() => {
-    if (activeTab === 'moderation' || activeTab === 'dashboard') {
-      fetchModerationQueue();
-    }
-  }, [activeTab]);
-
   const fetchAISettings = async () => {
     try {
       const settings = await api.getAISettings();
       setAiSettings(settings);
+      setAiSettingsError('');
     } catch (err) {
-      console.error("Failed to load AI engine settings:", err);
+      setAiSettingsError(err.message || 'Could not load the AI worker settings.');
     }
   };
-
-  useEffect(() => {
-    if (activeTab === 'ai') {
-      fetchAISettings();
-    }
-  }, [activeTab]);
-
-  const fetchSettings = async () => {
-    try {
-      const data = await api.getSettings();
-      setSettingsForm({
-        siteTitle: data.siteTitle || '',
-        adminEmail: data.adminEmail || '',
-        smtpHost: data.smtpHost || '',
-        smtpPort: data.smtpPort || '',
-        smtpUser: data.smtpUser || '',
-        smtpPass: data.smtpPass || '',
-        notifyOnNewUsers: data.notifyOnNewUsers || false,
-        requireEmailVerification: data.requireEmailVerification || false,
-        moderationAlerts: data.moderationAlerts || false
-      });
-    } catch (err) {
-      console.error("Failed to load settings:", err);
-    }
-  };
-
-  useEffect(() => {
-    if (activeTab === 'settings') {
-      fetchSettings();
-    }
-  }, [activeTab]);
 
   const fetchAnalytics = async () => {
+    const [sessions, ratios] = await Promise.allSettled([api.getDailySessions(), api.getModelRatios()]);
+    if (sessions.status === 'fulfilled') setDailySessions(sessions.value);
+    if (ratios.status === 'fulfilled') setModelRatios(ratios.value);
+    const failure = [sessions, ratios].find(result => result.status === 'rejected');
+    if (failure) setToast({ message: failure.reason.message, type: 'error' });
+  };
+
+  const fetchNotifications = async () => {
     try {
-      const [sessions, ratios] = await Promise.all([
-        api.getDailySessions(),
-        api.getModelRatios()
-      ]);
-      setDailySessions(sessions);
-      setModelRatios(ratios);
+      const data = await apiRequest('/admin/notifications');
+      setNotifications(data.map(item => ({ ...item, id: item._id, time: new Date(item.createdAt).toLocaleString() })));
+    } catch (error) { setToast({ message: error.message, type: 'error' }); }
+  };
+
+  const fetchSystemInfo = async () => {
+    try {
+      const data = await api.getAuditLogs(); // Maps to /api/admin/system
+      setSystemInfo(data);
+      setTerminalLogs((data.events || []).map(event => new Date(event.at).toLocaleString() + ' · ' + event.method + ' ' + event.route + ' · HTTP ' + event.status));
     } catch (err) {
-      console.error("Failed to load analytics charts metrics:", err);
+      console.error("Failed to load system management stats:", err);
     }
   };
 
   useEffect(() => {
-    if (activeTab === 'analytics') {
-      fetchAnalytics();
-    }
+    const load = setTimeout(() => {
+      const loaders = {
+        dashboard: [fetchCourses, fetchUsers, fetchModerationQueue, fetchAnalytics, fetchNotifications],
+        notifications: [fetchNotifications],
+        courses: [fetchCourses, fetchUsers],
+        users: [fetchUsers, fetchCourses],
+        moderation: [fetchModerationQueue],
+        analytics: [fetchAnalytics],
+        ai: [fetchAISettings],
+        system: [fetchSystemInfo]
+      };
+      for (const fetchData of loaders[activeTab] || []) void fetchData();
+    }, 0);
+    return () => clearTimeout(load);
   }, [activeTab]);
 
   const handleApproveResource = async (id, title) => {
@@ -287,7 +256,7 @@ const AdminLayout = ({ user, onLogout }) => {
       const res = await api.rejectResource(id);
       if (res.success) {
         setModerationQueue(prev => prev.filter(item => item._id !== id && item.id !== id));
-        triggerToast(`"${title}" rejected. Notification sent to instructor.`, 'info');
+        triggerToast(`"${title}" rejected.`, 'info');
       } else {
         triggerToast("Failed to reject resource", "error");
       }
@@ -311,14 +280,17 @@ const AdminLayout = ({ user, onLogout }) => {
         name: newUser.name,
         email: newUser.email,
         role: backendRole,
-        password: newUser.password || 'password123',
+        password: newUser.password,
         dept: newUser.dept || 'CSE',
-        roll: newUser.roll
+        roll: newUser.roll,
+        academicClass: newUser.academicClass,
+        teachingCourses: newUser.teachingCourses
       });
       const roleMap = { student: 'Student', teacher: 'Faculty', admin: 'Admin' };
       const mappedUser = { ...res, id: res._id || res.id, role: roleMap[res.role?.toLowerCase()] || newUser.role, dept: res.department || newUser.dept, roll: res.details?.rollNo || newUser.roll, status: res.status || 'Active' };
       setUsersList(prev => [mappedUser, ...prev]);
       setShowAddUserModal(false);
+      await fetchCourses();
       triggerToast(`User "${newUser.name}" successfully registered as ${newUser.role}!`);
       setNewUser({
         name: '',
@@ -370,12 +342,22 @@ const AdminLayout = ({ user, onLogout }) => {
       [field]: !aiSettings[field]
     };
     try {
-      setAiSettings(updated);
-      await api.updateAISettings(updated);
+      const result = await api.updateAISettings({ [field]: updated[field] });
+      setAiSettings(previous => ({ ...previous, ...result.settings }));
       triggerToast(`AI configuration updated successfully!`);
     } catch (err) {
       console.error(err);
-      triggerToast("Failed to update AI configuration", "error");
+      triggerToast(err.message, "error");
+    }
+  };
+
+  const saveBackupSchedule = async (schedule) => {
+    try {
+      await apiRequest('/admin/system', { method: 'PUT', body: JSON.stringify(schedule) });
+      await fetchSystemInfo();
+      triggerToast('Backup schedule saved.', 'success');
+    } catch (err) {
+      triggerToast(err.message || 'Unable to save backup schedule.', 'error');
     }
   };
 
@@ -386,27 +368,17 @@ const AdminLayout = ({ user, onLogout }) => {
     try {
       const res = await api.runSystemBackup();
       if (res.success) {
+        setTerminalLogs(logs => [...logs, `[${new Date().toLocaleTimeString()}] ${res.message}`]);
+        setSystemInfo(info => ({ ...info, lastFullBackup: res.lastBackup }));
         triggerToast(`Backup completed successfully! Last backup: ${new Date(res.lastBackup).toLocaleString()}`, "success");
       } else {
         triggerToast("Backup failed.", "error");
       }
     } catch (err) {
+      setTerminalLogs(logs => [...logs, `[${new Date().toLocaleTimeString()}] ${err.message || 'Backup failed.'}`]);
       triggerToast(err.message || "Backup failed.", "error");
     } finally {
       setIsBackupRunning(false);
-    }
-  };
-
-  const handleSaveSettings = async (e) => {
-    e.preventDefault();
-    try {
-      const res = await api.updateSettings(settingsForm);
-      if (res.success) {
-        triggerToast("System settings updated successfully!");
-      }
-    } catch (err) {
-      console.error(err);
-      triggerToast(err.message || "Failed to update settings", "error");
     }
   };
 
@@ -421,7 +393,9 @@ const AdminLayout = ({ user, onLogout }) => {
         role: backendRole,
         department: editingUser.dept,
         status: editingUser.status,
-        details: { rollNo: editingUser.roll }
+        details: { rollNo: editingUser.roll },
+        academicClass: editingUser.academicClass,
+        teachingCourses: editingUser.teachingCourses
       });
       if (res.success) {
         const roleMap = { student: 'Student', teacher: 'Faculty', admin: 'Admin' };
@@ -437,11 +411,28 @@ const AdminLayout = ({ user, onLogout }) => {
         setUsersList(prev => prev.map(item => (item._id || item.id) === (mappedUser._id || mappedUser.id) ? mappedUser : item));
         setShowEditUserModal(false);
         setEditingUser(null);
+        await fetchCourses();
         triggerToast(`User "${mappedUser.name}" details updated successfully!`);
       }
     } catch (err) {
       console.error(err);
       triggerToast(err.message || "Failed to update user details", "error");
+    }
+  };
+
+  const handleDeleteUser = async (userId) => {
+    if (!window.confirm("Are you sure you want to delete this user profile? This action is irreversible.")) return;
+    try {
+      const res = await api.deleteUser(userId);
+      if (res.success) {
+        setUsersList(prev => prev.filter(u => u._id !== userId && u.id !== userId));
+        setShowEditUserModal(false);
+        setEditingUser(null);
+        triggerToast("User profile deleted successfully!");
+      }
+    } catch (err) {
+      console.error(err);
+      triggerToast(err.message || "Failed to delete user", "error");
     }
   };
 
@@ -453,7 +444,7 @@ const AdminLayout = ({ user, onLogout }) => {
         name: editingCourse.name,
         semester: editingCourse.semester,
         department: editingCourse.department,
-        instructor: editingCourse.instructor,
+        ...(editingCourse.instructorId ? { instructorId: editingCourse.instructorId } : { instructor: editingCourse.instructor }),
         schedule: editingCourse.schedule,
         enrollments: editingCourse.enrollments
       });
@@ -492,34 +483,35 @@ const AdminLayout = ({ user, onLogout }) => {
     }
   };
 
-  const markAllNotificationsAsRead = () => {
-    setNotifications(prev => prev.map(n => ({ ...n, read: true })));
-    triggerToast("All notifications marked as read!");
+  const markAllNotificationsAsRead = async () => {
+    try {
+      await apiRequest('/admin/notifications/read-all', { method: 'PUT' });
+      setNotifications(previous => previous.map(item => ({ ...item, read: true })));
+    } catch (error) { triggerToast(error.message, 'error'); }
   };
-
-  const deleteNotification = (id) => {
-    setNotifications(prev => prev.filter(n => n.id !== id));
+  const deleteNotification = async id => {
+    try {
+      await apiRequest('/admin/notifications/' + id, { method: 'DELETE' });
+      setNotifications(previous => previous.filter(item => item.id !== id));
+    } catch (error) { triggerToast(error.message, 'error'); }
   };
 
   // Calculations for Metrics & Lists
   const totalUsers = usersList.length;
   const facultyCount = usersList.filter(u => u.role === 'Faculty').length;
   const studentCount = usersList.filter(u => u.role === 'Student').length;
-  const activeCourses = coursesList.length;
   const unreadNotificationsCount = notifications.filter(n => !n.read).length;
 
+  const activityMax = Math.max(3, 3 * Math.ceil(Math.max(0, ...dailySessions.map(row => row.activeSessions)) / 3));
   const sessionsPointsList = dailySessions.map((m, idx) => {
     const x = 40 + idx * 73;
-    const y = 170 - (m.activeSessions / 250) * 150;
+    const y = 170 - (m.activeSessions / activityMax) * 150;
     return `${x},${y}`;
   });
 
   const dashboardLinePath = sessionsPointsList.length > 0 ? `M${sessionsPointsList.join(' L')}` : '';
   const dashboardAreaPath = sessionsPointsList.length > 0 ? `M40,170 L${sessionsPointsList.join(' L')} L478,170 Z` : '';
 
-  const geminiPercent = modelRatios?.ratios?.gemini || 0;
-  const whisperPercent = modelRatios?.ratios?.whisper || 0;
-  const summarizerPercent = modelRatios?.ratios?.summarizer || 0;
 
   const filteredUsers = usersList.filter(u => {
     const matchesSearch = u.name.toLowerCase().includes(userSearch.toLowerCase()) || 
@@ -539,6 +531,18 @@ const AdminLayout = ({ user, onLogout }) => {
     <div className="vidyastra-container">
       {/* Global CSS Embedded Styles */}
       <style>{`
+        /* ... existing styles ... */
+        .sidebar-overlay {
+          position: fixed;
+          top: 0; left: 0; right: 0; bottom: 0;
+          background: rgba(15, 23, 42, 0.4);
+          backdrop-filter: blur(2px);
+          z-index: 999;
+          display: none;
+        }
+        @media (max-width: 1024px) {
+          .sidebar-overlay.open { display: block; }
+        }
         .vidyastra-container {
           display: flex;
           min-height: 100vh;
@@ -759,6 +763,12 @@ const AdminLayout = ({ user, onLogout }) => {
           .mobile-menu-toggle { display: block; }
           .workspace-header { padding: 0 16px; }
           .workspace-content { padding: 20px 16px; }
+        }
+        @media (max-width: 768px) {
+          .metrics-grid { grid-template-columns: 1fr !important; }
+          .dashboard-main-grid { grid-template-columns: 1fr !important; }
+          .fancy-table-container { overflow-x: auto; }
+          .vidyastra-container { flex-direction: column; }
         }
         .gorgeous-card {
           background-color: white;
@@ -1023,7 +1033,8 @@ const AdminLayout = ({ user, onLogout }) => {
           box-shadow: var(--shadow-lg);
           width: 100%;
           max-width: 480px;
-          overflow: hidden;
+          max-height: calc(100dvh - 32px);
+          overflow-y: auto;
           animation: scaleUpCustom 0.2s ease-out forwards;
         }
         @keyframes scaleUpCustom {
@@ -1256,13 +1267,20 @@ const AdminLayout = ({ user, onLogout }) => {
         .toggle-switch-btn.active .toggle-switch-handle { transform: translateX(22px); }
       `}</style>
 
+      {/* Sidebar Overlay for mobile */}
+      <div 
+        className={`sidebar-overlay ${sidebarOpen ? 'open' : ''}`} 
+        onClick={() => setSidebarOpen(false)}
+      ></div>
+
       {/* Persistent Left-Aligned Sidebar */}
-      <aside className={`sidebar ${sidebarOpen ? 'open' : ''}`}>
+      <aside id="admin-dashboard-navigation" className={`sidebar ${sidebarOpen ? 'open' : ''}`}>
         <div className="sidebar-brand">
           <div className="brand-logo-circle">
             <GraduationCap className="text-white h-5 w-5" style={{ color: 'white' }} />
           </div>
           <span className="brand-name">Vidyastra AI</span>
+          <button type="button" className="mobile-sidebar-close" aria-label="Close navigation" onClick={() => setSidebarOpen(false)}><X className="h-5 w-5" /></button>
         </div>
 
         <nav className="sidebar-menu">
@@ -1343,7 +1361,7 @@ const AdminLayout = ({ user, onLogout }) => {
         {/* Top Header Navigation */}
         <header className="workspace-header">
           <div style={{ display: 'flex', alignItems: 'center', gap: '12px' }}>
-            <button className="mobile-menu-toggle" onClick={() => setSidebarOpen(!sidebarOpen)}>
+            <button type="button" aria-label={sidebarOpen ? "Close navigation" : "Open navigation"} aria-controls="admin-dashboard-navigation" aria-expanded={sidebarOpen} className="mobile-menu-toggle" onClick={() => setSidebarOpen(!sidebarOpen)}>
               {sidebarOpen ? <X className="h-6 w-6" /> : <Menu className="h-6 w-6" />}
             </button>
             <h1 className="header-title">
@@ -1355,7 +1373,7 @@ const AdminLayout = ({ user, onLogout }) => {
               {activeTab === 'analytics' && 'Platform Performance Analytics'}
               {activeTab === 'notifications' && 'System Notifications Feed'}
               {activeTab === 'system' && 'Infrastructure Console'}
-              {activeTab === 'settings' && 'System Configuration Settings'}
+              {activeTab === 'settings' && 'Platform settings'}
             </h1>
           </div>
 
@@ -1387,6 +1405,7 @@ const AdminLayout = ({ user, onLogout }) => {
               totalCourses={totalCourses}
               studentCount={studentCount}
               facultyCount={facultyCount}
+              activityMax={activityMax}
               dailySessions={dailySessions}
               systemHealth={systemHealth}
               setActiveTab={setActiveTab}
@@ -1418,7 +1437,12 @@ const AdminLayout = ({ user, onLogout }) => {
               courseSearch={courseSearch}
               setCourseSearch={setCourseSearch}
               setShowAddCourseModal={setShowAddCourseModal}
+              courses={coursesList}
+              users={usersList}
+              refreshClasses={() => Promise.all([fetchCourses(), fetchUsers()])}
               filteredCourses={filteredCourses}
+              students={usersList.filter(user => user.role === 'Student' && user.status === 'Active')}
+              onEnrolled={fetchCourses}
               triggerToast={triggerToast}
               setEditingCourse={setEditingCourse}
               setShowEditCourseModal={setShowEditCourseModal}
@@ -1436,6 +1460,8 @@ const AdminLayout = ({ user, onLogout }) => {
           {activeTab === 'ai' && (
             <AIManager
               aiSettings={aiSettings}
+              error={aiSettingsError}
+              refresh={fetchAISettings}
               handleToggleAISetting={handleToggleAISetting}
               triggerToast={triggerToast}
             />
@@ -1443,12 +1469,10 @@ const AdminLayout = ({ user, onLogout }) => {
 
           {activeTab === 'analytics' && (
             <AnalyticsReports
+              activityMax={activityMax}
               dailySessions={dailySessions}
               sessionsPointsList={sessionsPointsList}
               modelRatios={modelRatios}
-              geminiPercent={geminiPercent}
-              whisperPercent={whisperPercent}
-              summarizerPercent={summarizerPercent}
             />
           )}
 
@@ -1467,16 +1491,13 @@ const AdminLayout = ({ user, onLogout }) => {
               terminalEndRef={terminalEndRef}
               isBackupRunning={isBackupRunning}
               triggerManualBackup={triggerManualBackup}
+              saveBackupSchedule={saveBackupSchedule}
+              systemInfo={systemInfo}
             />
           )}
 
           {activeTab === 'settings' && (
-            <AdminSettings
-              settingsForm={settingsForm}
-              setSettingsForm={setSettingsForm}
-              handleSaveSettings={handleSaveSettings}
-              triggerToast={triggerToast}
-            />
+            <AdminSettings />
           )}
         </div>
       </main>
@@ -1523,8 +1544,9 @@ const AdminLayout = ({ user, onLogout }) => {
                   <input 
                     type="password" 
                     placeholder="Create user login password" 
-                    className="form-input-text"
                     required
+                    minLength={6}
+                    className="form-input-text"
                     value={newUser.password}
                     onChange={(e) => setNewUser({...newUser, password: e.target.value})}
                   />
@@ -1559,6 +1581,7 @@ const AdminLayout = ({ user, onLogout }) => {
                   </div>
                 )}
 
+                <AcademicPlacement user={newUser} setUser={setNewUser} courses={coursesList} />
                 {newUser.role === 'Student' && (
                   <div className="form-group-control">
                     <label className="form-label-styled">Student Roll Number (Optional)</label>
@@ -1649,14 +1672,12 @@ const AdminLayout = ({ user, onLogout }) => {
 
                 <div className="form-group-control">
                   <label className="form-label-styled">Instructor Assigned</label>
-                  <input 
-                    type="text" 
-                    placeholder="e.g. Dr. Urvashi" 
-                    className="form-input-text"
-                    required
-                    value={newCourse.instructor}
-                    onChange={(e) => setNewCourse({...newCourse, instructor: e.target.value})}
-                  />
+                  <select className="form-input-text" aria-label="Instructor assigned" value={newCourse.instructorId || ''}
+                    onChange={e => setNewCourse({ ...newCourse, instructorId: e.target.value || undefined })}>
+                    <option value="">Choose an instructor</option>
+                    {usersList.filter(u => u.role === 'Faculty' && u.status === 'Active').map(u =>
+                      <option key={u.id} value={u.id}>{u.name} ({u.username})</option>)}
+                  </select>
                 </div>
 
                 <div className="form-group-control">
@@ -1671,7 +1692,7 @@ const AdminLayout = ({ user, onLogout }) => {
                 </div>
 
                 <div className="form-group-control">
-                  <label className="form-label-styled">Initial Enrollments Count</label>
+                  <label className="form-label-styled">Reported enrollment (optional)</label>
                   <input 
                     type="number" 
                     placeholder="0" 
@@ -1759,6 +1780,7 @@ const AdminLayout = ({ user, onLogout }) => {
                   </div>
                 )}
 
+                <AcademicPlacement user={editingUser} setUser={setEditingUser} courses={coursesList} />
                 {editingUser.role === 'Student' && (
                   <div className="form-group-control">
                     <label className="form-label-styled">Student Roll Number (Optional)</label>
@@ -1784,13 +1806,23 @@ const AdminLayout = ({ user, onLogout }) => {
                 </div>
               </div>
 
-              <div className="modal-footer">
-                <button type="button" className="btn-cancel" onClick={() => { setShowEditUserModal(false); setEditingUser(null); }}>
-                  Cancel
+              <div className="modal-footer" style={{ display: 'flex', justifyContent: 'space-between' }}>
+                <button 
+                  type="button" 
+                  className="btn-primary-rect" 
+                  style={{ backgroundColor: 'var(--danger)' }}
+                  onClick={() => handleDeleteUser(editingUser._id || editingUser.id)}
+                >
+                  Delete Profile
                 </button>
-                <button type="submit" className="btn-primary-rect">
-                  Save Changes
-                </button>
+                <div style={{ display: 'flex', gap: '8px' }}>
+                  <button type="button" className="btn-cancel" onClick={() => { setShowEditUserModal(false); setEditingUser(null); }}>
+                    Cancel
+                  </button>
+                  <button type="submit" className="btn-primary-rect">
+                    Save Changes
+                  </button>
+                </div>
               </div>
             </form>
           </div>
@@ -1855,13 +1887,12 @@ const AdminLayout = ({ user, onLogout }) => {
 
                 <div className="form-group-control">
                   <label className="form-label-styled">Instructor Assigned</label>
-                  <input 
-                    type="text" 
-                    className="form-input-text"
-                    required
-                    value={editingCourse.instructor || ''}
-                    onChange={(e) => setEditingCourse({...editingCourse, instructor: e.target.value})}
-                  />
+                  <select className="form-input-text" aria-label="Instructor assigned" value={editingCourse.instructorId || ''}
+                    onChange={e => setEditingCourse({ ...editingCourse, instructorId: e.target.value })}>
+                    <option value="">{editingCourse.instructor || 'Choose an instructor'}</option>
+                    {usersList.filter(u => u.role === 'Faculty' && u.status === 'Active').map(u =>
+                      <option key={u.id} value={u.id}>{u.name} ({u.username})</option>)}
+                  </select>
                 </div>
 
                 <div className="form-group-control">
@@ -1875,7 +1906,7 @@ const AdminLayout = ({ user, onLogout }) => {
                 </div>
 
                 <div className="form-group-control">
-                  <label className="form-label-styled">Enrollments Count</label>
+                  <label className="form-label-styled">Reported enrollment</label>
                   <input 
                     type="number" 
                     className="form-input-text"

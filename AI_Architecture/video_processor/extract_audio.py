@@ -1,39 +1,40 @@
-# extract_audio.py
-
 import os
-import subprocess
+import av
+import wave
+
+from video_processor.config import AUDIO_OUTPUT_DIR
+from video_processor.utils import create_dir, get_filename_without_ext
 
 
-from .config import AUDIO_OUTPUT_DIR
-from .utils import create_dir, get_filename_without_ext
-
-
-def extract_audio(video_path):
-
-    create_dir(AUDIO_OUTPUT_DIR)
+def extract_audio(video_path, output_dir=AUDIO_OUTPUT_DIR):
+    create_dir(output_dir)
 
     name = get_filename_without_ext(video_path)
 
     audio_path = os.path.join(
-        AUDIO_OUTPUT_DIR,
+        output_dir,
         f"{name}.wav"
     )
 
-    command = [
-        "ffmpeg",
-        "-i",
-        video_path,
-        "-vn",
-        "-acodec",
-        "pcm_s16le",
-        "-ar",
-        "16000",
-        "-ac",
-        "1",
-        audio_path,
-        "-y"
-    ]
+    resampler = av.AudioResampler(
+        format='s16',
+        layout='mono',
+        rate=16000
+    )
 
-    subprocess.run(command, check=True)
+    with av.open(video_path) as container:
+        if not container.streams.audio:
+            return None
+        with wave.open(audio_path, 'wb') as wav_file:
+            wav_file.setnchannels(1)
+            wav_file.setsampwidth(2)
+            wav_file.setframerate(16000)
+
+            for frame in container.decode(container.streams.audio[0]):
+                for rf in resampler.resample(frame):
+                    wav_file.writeframes(rf.to_ndarray().tobytes())
+
+            for rf in resampler.resample(None):
+                wav_file.writeframes(rf.to_ndarray().tobytes())
 
     return audio_path

@@ -19,17 +19,47 @@ const profileSchema = new mongoose.Schema({
 
     department: {
         type: String,
-        required: true
+        default: ""
     },
 
     semester: {
         type: Number,
-        required: true
+        default: null
     },
 
     cgpa: {
         type: Number,
         default: 0
+    },
+
+    attendance: {
+        type: Number,
+        default: null
+    },
+
+    phone: {
+        type: String,
+        default: ""
+    },
+
+    studyGoal: {
+        type: String,
+        default: ""
+    },
+
+    studyTime: {
+        type: String,
+        default: ""
+    },
+
+    emailAlerts: {
+        type: Boolean,
+        default: false
+    },
+
+    smsAlerts: {
+        type: Boolean,
+        default: false
     }
 });
 

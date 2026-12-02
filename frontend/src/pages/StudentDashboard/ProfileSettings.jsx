@@ -1,4 +1,3 @@
-import React from 'react';
 
 const ProfileSettings = ({
   profile,
@@ -97,7 +96,7 @@ const ProfileSettings = ({
               <div className="form-toggle-row">
                 <div>
                   <span style={{ fontSize: '13px', fontWeight: '600' }}>SMS Alerts & Reminders</span>
-                  <p style={{ margin: 0, fontSize: '11px', color: 'var(--text-muted)' }}>Receive immediate reminders about due deadlines</p>
+                  <p style={{ margin: 0, fontSize: '11px', color: 'var(--text-muted)' }}>Text me about assignments due in the next 24 hours. Include the country code in your phone number.</p>
                 </div>
                 <input 
                   type="checkbox" 

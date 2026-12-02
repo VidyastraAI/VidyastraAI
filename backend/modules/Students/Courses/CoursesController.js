@@ -1,17 +1,31 @@
 const Course = require("./CoursesModel");
+const CatalogCourse = require("../../Admin/CourseManagement/CourseManagementModel");
+const User = require("../../Auth/userModel");
+const { studentCourses } = require("./courseProgress");
+const Lecture = require("../LectureLibrary/LectureLibraryModel");
+const aiClient = require("../../../common/utils/aiClient");
 
 // Create Course
 exports.createCourse = async (req,res)=>{
 
     try{
 
-        const course = await Course.create({
-
-            studentId:"student-1",
-
-            ...req.body
-
-        });
+        const { studentId, courseCode } = req.body;
+        if (typeof studentId !== "string" || !/^[a-f0-9]{24}$/i.test(studentId)
+            || typeof courseCode !== "string" || !courseCode.trim()) {
+            return res.status(400).json({ success: false, message: "Enter a student ID and course code." });
+        }
+        const [student, catalog] = await Promise.all([
+            User.exists({ _id: studentId, role: "student", status: { $ne: "Inactive" } }),
+            CatalogCourse.findOne({ code: courseCode.trim() })
+        ]);
+        if (!student || !catalog) {
+            return res.status(404).json({ success: false, message: "Student or course not found." });
+        }
+        if (catalog.classKey) return res.status(409).json({ message: 'Assign this required course through the student’s class.' });
+        const course = await Course.findOneAndUpdate({ studentId, courseCode: catalog.code }, {
+            $setOnInsert: { courseName: catalog.name, instructor: catalog.instructor || "" }
+        }, { new: true, upsert: true, runValidators: true });
 
         res.status(201).json({
 
@@ -44,19 +58,8 @@ exports.getCourses = async(req,res)=>{
 
     try{
 
-        const courses = await Course.find({
-
-            studentId:"student-1"
-
-        });
-
-        res.json({
-
-            success:true,
-
-            data:courses
-
-        });
+        const courses = await studentCourses(req.user.id);
+        res.json({ success: true, data: courses });
 
     }
 
@@ -83,7 +86,7 @@ exports.getCourse = async(req,res)=>{
 
             _id:req.params.id,
 
-            studentId:"student-1"
+            studentId:req.user.id
 
         });
 
@@ -132,7 +135,7 @@ exports.updateProgress = async(req,res)=>{
 
             _id:req.params.id,
 
-            studentId:"student-1"
+            studentId:req.user.id
 
         });
 
@@ -183,14 +186,16 @@ exports.deleteCourse = async(req,res)=>{
 
     try{
 
-        await Course.findOneAndDelete({
+        const removed = await Course.findOneAndDelete({
+            classKey: null,
 
             _id:req.params.id,
 
-            studentId:"student"
+            studentId:req.user.id
 
         });
 
+        if (!removed) return res.status(409).json({ message: 'Required courses are managed by class placement.' });
         res.json({
 
             success:true,
@@ -215,15 +220,13 @@ exports.deleteCourse = async(req,res)=>{
 
 };
 
-// Future AI Summary
 exports.generateSummary = async(req,res)=>{
-
-    res.json({
-
-        success:true,
-
-        message:"AI Course Summary will be integrated later."
-
-    });
-
+    const course = await Course.findOne({ studentId: req.user.id, courseCode: req.body.courseCode });
+    if (!course) return res.status(404).json({ message: "Course enrollment not found." });
+    const published = await Lecture.find(require('../../../common/utils/lectureAccess').studentLectureScope([course]))
+        .sort({ uploadDate: -1 }).limit(12).select("title").lean();
+    const prompt = `Help a student plan their study for ${course.courseName} (${course.courseCode}). Give a short overview and three specific study suggestions. Use the supplied course information.\nDescription: ${(course.description || "").slice(0, 700)}\nPublished lecture titles: ${published.map(lecture => lecture.title).join(", ").slice(0, 1800) || "None yet"}.\nDo not invent the course schedule, assessments or syllabus.`;
+    const { answer } = await aiClient.askQuestion(prompt);
+    if (!answer?.trim()) return res.status(502).json({ message: "The tutor returned no summary. Try again." });
+    res.json({ success: true, data: answer });
 };

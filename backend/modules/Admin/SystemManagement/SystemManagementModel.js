@@ -15,12 +15,15 @@ const systemManagementSchema = new mongoose.Schema(
 
     lastBackup: {
       type: Date,
-      default: Date.now,
+      default: null,
     },
+
+    lastFullBackup: Date,
+    backupScheduleSince: Date,
 
     autoBackup: {
       type: Boolean,
-      default: true,
+      default: false,
     },
 
     logRetentionDays: {

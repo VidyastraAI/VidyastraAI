@@ -1,4 +1,3 @@
-import React from 'react';
 
 const Notifications = ({
   unreadNotificationsCount,
@@ -23,6 +22,7 @@ const Notifications = ({
         </div>
 
         <div style={{ display: 'flex', flexDirection: 'column', gap: '12px' }}>
+          {!notifications.length && <p>No notifications yet.</p>}
           {notifications.map((notif) => (
             <div 
               key={notif.id} 
@@ -48,6 +48,7 @@ const Notifications = ({
                 flexShrink: 0
               }} />
               <div style={{ flex: 1 }}>
+                {notif.title && <strong>{notif.title}</strong>}
                 <p style={{ margin: 0, fontSize: '13.5px', fontWeight: notif.read ? '500' : '700', color: 'var(--text)' }}>
                   {notif.text}
                 </p>

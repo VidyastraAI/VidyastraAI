@@ -38,6 +38,7 @@ const AITutorSchema = new mongoose.Schema(
         default:"New Chat"
     },
 
+    lectureId: mongoose.Schema.Types.ObjectId,
     messages:[MessageSchema]
 
 },
@@ -45,6 +46,7 @@ const AITutorSchema = new mongoose.Schema(
     timestamps:true
 });
 
+AITutorSchema.index({ studentId: 1, lectureId: 1, updatedAt: -1 });
 module.exports = mongoose.model(
     "StudentsAITutor",
     AITutorSchema

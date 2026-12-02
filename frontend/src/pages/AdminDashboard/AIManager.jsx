@@ -1,196 +1,93 @@
-import React from 'react';
-import { Cpu, Sparkles } from 'lucide-react';
+import { useState } from 'react';
+import { Activity, Cpu, Sparkles } from 'lucide-react';
 import api from '../../services/api';
+import '../dashboard-panels.css';
 
-const AIManager = ({
-  aiSettings,
-  handleToggleAISetting,
-  triggerToast
-}) => {
-  return (
-    <div className="animate-fade-in" style={{ display: 'flex', flexDirection: 'column', gap: '24px' }}>
-      {!aiSettings ? (
-        <div className="gorgeous-card" style={{ textAlign: 'center', padding: '48px', color: 'var(--text-muted)' }}>
-          Loading AI Engine settings...
-        </div>
-      ) : (
-        <div style={{ display: 'grid', gridTemplateColumns: '1.5fr 1fr', gap: '24px' }} className="settings-layout">
-          {/* Latency & Token utilization panel */}
-          <div className="gorgeous-card">
-            <h3 className="section-header-title">
-              <Cpu className="h-5 w-5 text-indigo-600" />
-              <span>Inference Consumption Meter</span>
-            </h3>
+const engines = { gemini: 'Gemini cloud generation', local: 'Local text generation', whisper: 'Whisper transcription', summarizer: 'Study summarizer' };
 
-            <div style={{ marginBottom: '24px' }}>
-              <div style={{ display: 'flex', justifyContent: 'space-between', fontSize: '14px', fontWeight: 'bold' }}>
-                <span style={{ color: 'var(--text-muted)' }}>Monthly Token Allocation Usage</span>
-                <span style={{ color: 'var(--text)' }}>
-                  {aiSettings.tokensUsed?.toLocaleString() || 0} / {aiSettings.maxTokenLimit?.toLocaleString() || 0} ({aiSettings.maxTokenLimit > 0 ? Math.round((aiSettings.tokensUsed / aiSettings.maxTokenLimit) * 100) : 0}%)
-                </span>
-              </div>
+export default function AIManager({ aiSettings, error, refresh, handleToggleAISetting, triggerToast }) {
+  const [results, setResults] = useState({});
+  const [saving, setSaving] = useState(false);
 
-              <div className="progress-bar-fancy-container">
-                <div className="progress-bar-fancy-fill" style={{ width: `${aiSettings.maxTokenLimit > 0 ? Math.round((aiSettings.tokensUsed / aiSettings.maxTokenLimit) * 100) : 0}%` }} />
-              </div>
+  async function test(provider) {
+    setResults(prev => ({ ...prev, [provider]: { busy: true } }));
+    try {
+      const result = await api.testAIConnection(provider);
+      const text = result.success ? `Passed · ${(result.latencyMs / 1000).toLocaleString(undefined, { maximumFractionDigits: 2 })} s` : result.status;
+      setResults(prev => ({ ...prev, [provider]: { text, passed: result.success } }));
+    } catch (err) {
+      setResults(prev => ({ ...prev, [provider]: { text: err.message, failed: true } }));
+    }
+    await refresh();
+  }
 
-              <div style={{ display: 'flex', justifyContent: 'space-between', fontSize: '12px', color: 'var(--text-muted)', marginTop: '8px' }}>
-                <span>Billing cycle resets: {(() => { const now = new Date(); return new Date(now.getFullYear(), now.getMonth() + 1, 1).toLocaleDateString('en-US', { month: 'long', day: 'numeric', year: 'numeric' }); })()}</span>
-                <span>Estimated charge: ${(aiSettings.tokensUsed ? (aiSettings.tokensUsed / 100000).toFixed(2) : '0.00')} USD</span>
-              </div>
-            </div>
+  async function clearCache() {
+    setSaving(true);
+    try {
+      const result = await api.clearSystemCache();
+      triggerToast(`Cleared ${result.cleared} cached responses.`);
+      await refresh();
+    } catch (err) { triggerToast(err.message, 'error'); }
+    finally { setSaving(false); }
+  }
 
-            <h4 style={{ margin: '0 0 12px 0', fontSize: '14px', fontWeight: '700', textTransform: 'uppercase', letterSpacing: '0.5px', color: 'var(--text-muted)' }}>
-              Model API Endpoints Latency (24h Average)
-            </h4>
+  async function toggle(field) {
+    setSaving(true);
+    try { await handleToggleAISetting(field); } finally { setSaving(false); }
+  }
 
-            <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(140px, 1fr))', gap: '16px' }}>
-              <div style={{ padding: '16px', border: '1px solid var(--border)', borderRadius: '8px', backgroundColor: '#F8FAFC', display: 'flex', flexDirection: 'column', justifyContent: 'space-between' }}>
-                <div>
-                  <span style={{ fontSize: '11px', color: 'var(--text-muted)', fontWeight: 'bold', display: 'block', textTransform: 'uppercase' }}>Gemini 1.5 Flash</span>
-                  <strong style={{ fontSize: '20px', color: 'var(--text)', display: 'block', margin: '4px 0' }}>{aiSettings.avgLatency || '—'} ms</strong>
-                  <span style={{ fontSize: '11px', color: aiSettings.geminiStatus === 'Operational' ? '#10B981' : '#EF4444', fontWeight: 'bold' }}>
-                    {aiSettings.geminiStatus === 'Operational' ? '✓ Normal' : '✗ Offline'}
-                  </span>
-                </div>
-                <button 
-                  className="btn-action-small" 
-                  style={{ marginTop: '12px', width: '100%', justifyContent: 'center' }}
-                  onClick={async () => {
-                    triggerToast("Testing connection to Gemini 1.5 Flash...");
-                    try {
-                      const res = await api.testAIConnection('gemini');
-                      if (res.success) {
-                        triggerToast(`Gemini: ${res.status || 'Connected'} (${res.latencyMs || 0}ms)`, 'success');
-                      } else {
-                        triggerToast("Gemini connection test failed", 'error');
-                      }
-                    } catch (err) {
-                      triggerToast("Gemini connection test failed", 'error');
-                    }
-                  }}
-                >
-                  Test Connection
-                </button>
-              </div>
+  if (error) return <div className="gorgeous-card panel-tools"><span role="alert">{error}</span><button className="panel-button" onClick={refresh}>Retry</button></div>;
+  if (!aiSettings) return <div className="gorgeous-card" role="status">Loading AI worker settings…</div>;
 
-              <div style={{ padding: '16px', border: '1px solid var(--border)', borderRadius: '8px', backgroundColor: '#F8FAFC', display: 'flex', flexDirection: 'column', justifyContent: 'space-between' }}>
-                <div>
-                  <span style={{ fontSize: '11px', color: 'var(--text-muted)', fontWeight: 'bold', display: 'block', textTransform: 'uppercase' }}>Whisper Voice ASR</span>
-                  <strong style={{ fontSize: '20px', color: 'var(--text)', display: 'block', margin: '4px 0' }}>{aiSettings.whisperLatency || aiSettings.avgLatency || '—'} ms</strong>
-                  <span style={{ fontSize: '11px', color: aiSettings.whisperStatus === 'Operational' ? '#10B981' : '#EF4444', fontWeight: 'bold' }}>
-                    {aiSettings.whisperStatus === 'Operational' ? '✓ Operational' : '✗ Offline'}
-                  </span>
-                </div>
-                <button 
-                  className="btn-action-small" 
-                  style={{ marginTop: '12px', width: '100%', justifyContent: 'center' }}
-                  onClick={async () => {
-                    triggerToast("Testing connection to Whisper ASR...");
-                    try {
-                      const res = await api.testAIConnection('whisper');
-                      if (res.success) {
-                        triggerToast(`Whisper: ${res.status || 'Connected'} (${res.latencyMs || 0}ms)`, 'success');
-                      } else {
-                        triggerToast("Whisper connection test failed", 'error');
-                      }
-                    } catch (err) {
-                      triggerToast("Whisper connection test failed", 'error');
-                    }
-                  }}
-                >
-                  Test Connection
-                </button>
-              </div>
+  const { provider, geminiDisabledReason, localModel, geminiModel, tokensUsed, maxTokenLimit, cacheEntries } = aiSettings;
+  const localOnly = provider === 'local';
+  const mode = localOnly ? 'Local only' : provider === 'gemini' ? 'Gemini only' : 'Automatic';
+  const percent = Math.min(100, 100 * tokensUsed / Math.max(1, maxTokenLimit));
+  const settings = [
+    ['fallbackToPro', 'Alternate Gemini models', geminiDisabledReason || 'Try another available cloud model when the configured model fails.'],
+    ['cacheResponses', 'Cache matching responses', 'Reuse responses for identical text prompts for up to 15 minutes.']
+  ];
 
-              <div style={{ padding: '16px', border: '1px solid var(--border)', borderRadius: '8px', backgroundColor: '#F8FAFC', display: 'flex', flexDirection: 'column', justifyContent: 'space-between' }}>
-                <div>
-                  <span style={{ fontSize: '11px', color: 'var(--text-muted)', fontWeight: 'bold', display: 'block', textTransform: 'uppercase' }}>Syllabus Summarizer</span>
-                  <strong style={{ fontSize: '20px', color: 'var(--text)', display: 'block', margin: '4px 0' }}>{aiSettings.summarizerLatency || aiSettings.avgLatency || '—'} ms</strong>
-                  <span style={{ fontSize: '11px', color: aiSettings.summarizerStatus === 'Operational' ? '#10B981' : '#EF4444', fontWeight: 'bold' }}>
-                    {aiSettings.summarizerStatus === 'Operational' ? '✓ Excellent' : '✗ Offline'}
-                  </span>
-                </div>
-                <button 
-                  className="btn-action-small" 
-                  style={{ marginTop: '12px', width: '100%', justifyContent: 'center' }}
-                  onClick={async () => {
-                    triggerToast("Testing connection to Summarizer...");
-                    try {
-                      const res = await api.testAIConnection('summarizer');
-                      if (res.success) {
-                        triggerToast(`Summarizer: ${res.status || 'Connected'} (${res.latencyMs || 0}ms)`, 'success');
-                      } else {
-                        triggerToast("Summarizer connection test failed", 'error');
-                      }
-                    } catch (err) {
-                      triggerToast("Summarizer connection test failed", 'error');
-                    }
-                  }}
-                >
-                  Test Connection
-                </button>
+  return <div className="panel-stack animate-fade-in">
+    <section className="gorgeous-card">
+      <h2 className="panel-heading"><Cpu /> Inference usage</h2>
+      <div className="ai-runtime-metrics">
+        <div><small>Generated tokens this session</small><strong>{tokensUsed.toLocaleString()}</strong></div>
+        <div><small>Generation mode</small><strong>{mode}</strong></div>
+        <div><small>Cached responses</small><strong>{cacheEntries.toLocaleString()}</strong></div>
+      </div>
+      <progress className="ai-reference-meter" aria-label="Token usage against reference allocation" value={percent} max="100" />
+      <small className="panel-muted">Reference allocation {maxTokenLimit.toLocaleString()} tokens</small>
+    </section>
+
+    <div className="policy-grid">
+      <section className="gorgeous-card">
+        <h2 className="panel-heading"><Activity /> Inference checks</h2>
+        {Object.entries(engines).filter(([key]) => key !== 'local' || provider !== 'gemini').map(([key, label]) => {
+          const disabledReason = key === 'gemini' ? geminiDisabledReason : null;
+          const result = results[key];
+          const model = key === 'local' ? localModel : key === 'gemini' ? geminiModel : null;
+          return <div className="ai-probe-row" key={key}>
+            <div><strong>{label}</strong>
+              {model && !disabledReason && <small>{model}</small>}
+              <div className={'ai-probe-result' + (result?.failed ? ' failed' : result?.passed ? ' passed' : '')} aria-live="polite">
+                {disabledReason || (result?.busy ? 'Testing…' : result?.text || 'Ready to test')}
               </div>
             </div>
-          </div>
-
-          {/* AI Tuning Settings */}
-          <div className="gorgeous-card">
-            <h3 className="section-header-title">
-              <Sparkles className="h-5 w-5 text-indigo-600" />
-              <span>AI Model Switching Controls</span>
-            </h3>
-
-            <div className="toggle-switch-row">
-              <div>
-                <strong style={{ fontSize: '14px', color: 'var(--text)', display: 'block' }}>Fallback to Gemini Pro</strong>
-                <span style={{ fontSize: '12px', color: 'var(--text-muted)' }}>Use Gemini 1.5 Pro if Flash rate limits trigger</span>
-              </div>
-              <button 
-                className={`toggle-switch-btn ${aiSettings.fallbackToPro ? 'active' : ''}`}
-                onClick={() => handleToggleAISetting('fallbackToPro')}
-              >
-                <div className="toggle-switch-handle" />
-              </button>
-            </div>
-
-            <div className="toggle-switch-row">
-              <div>
-                <strong style={{ fontSize: '14px', color: 'var(--text)', display: 'block' }}>Semantic Query Cache</strong>
-                <span style={{ fontSize: '12px', color: 'var(--text-muted)' }}>Cache student queries to minimize API cost</span>
-              </div>
-              <button 
-                className={`toggle-switch-btn ${aiSettings.cacheResponses ? 'active' : ''}`}
-                onClick={() => handleToggleAISetting('cacheResponses')}
-              >
-                <div className="toggle-switch-handle" />
-              </button>
-            </div>
-
-            <button 
-              className="btn-primary-rect" 
-              style={{ width: '100%', marginTop: '24px', justifyContent: 'center' }}
-              onClick={async () => {
-                triggerToast("Flushing semantic query cache...", "info");
-                try {
-                  const res = await api.clearSystemCache();
-                  if (res.success) {
-                    triggerToast("Inference cache flushed successfully!", "success");
-                  } else {
-                    triggerToast("Failed to flush cache", "error");
-                  }
-                } catch (err) {
-                  triggerToast(err.message || "Failed to flush cache", "error");
-                }
-              }}
-            >
-              <span>Flush Cache Memory</span>
-            </button>
-          </div>
-        </div>
-      )}
+            {disabledReason ? <span className="ai-probe-off">{localOnly ? 'Off' : 'Setup needed'}</span> :
+              <button type="button" className="panel-button" aria-label={'Test ' + label} disabled={result?.busy} onClick={() => test(key)}>Test</button>}
+          </div>;
+        })}
+      </section>
+      <section className="gorgeous-card">
+        <h2 className="panel-heading"><Sparkles /> AI settings</h2>
+        {settings.map(([key, label, description]) =>
+          <label className="policy-row" key={key}><span><strong>{label}</strong><small>{description}</small></span>
+            <input type="checkbox" role="switch" aria-label={label} checked={aiSettings[key]} disabled={saving || (key === 'fallbackToPro' && Boolean(geminiDisabledReason))}
+              onChange={() => toggle(key)} />
+          </label>)}
+        <button type="button" className="panel-button" disabled={saving} onClick={clearCache}>Clear response cache</button>
+      </section>
     </div>
-  );
-};
-
-export default AIManager;
+  </div>;
+}

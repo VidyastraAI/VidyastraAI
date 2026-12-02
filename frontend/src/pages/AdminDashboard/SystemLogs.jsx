@@ -1,11 +1,12 @@
-import React from 'react';
 import { Terminal, HardDrive, Database } from 'lucide-react';
 
 const SystemLogs = ({
   terminalLogs,
   terminalEndRef,
   isBackupRunning,
-  triggerManualBackup
+  triggerManualBackup,
+  saveBackupSchedule,
+  systemInfo
 }) => {
   return (
     <div className="animate-fade-in" style={{ display: 'flex', flexDirection: 'column', gap: '24px' }}>
@@ -17,7 +18,7 @@ const SystemLogs = ({
           <div className="terminal-header">
             <span className="terminal-header-title">
               <Terminal className="h-4 w-4" />
-              <span>vidyastra-server-logs-stdout</span>
+              <span>Administrator activity</span>
             </span>
             <div className="terminal-dots">
               <span className="terminal-dot red" />
@@ -27,6 +28,7 @@ const SystemLogs = ({
           </div>
 
           <div className="terminal-body">
+            {terminalLogs.length === 0 && <p>No administrator actions recorded yet.</p>}
             {terminalLogs.map((log, index) => (
               <div key={index} className="terminal-log-line">{log}</div>
             ))}
@@ -39,33 +41,62 @@ const SystemLogs = ({
           <div>
             <h3 className="section-header-title" style={{ marginBottom: '16px' }}>
               <HardDrive className="h-5 w-5 text-indigo-600" />
-              <span>Storage Allocation Ratios</span>
+              <span>System Resource Allocation</span>
             </h3>
 
             <div style={{ display: 'flex', justifyContent: 'space-between', fontSize: '14px', fontWeight: 'bold' }}>
-              <span style={{ color: 'var(--text-muted)' }}>Disk Usage</span>
-              <span style={{ color: 'var(--text)' }}>— / — (N/A)</span>
+              <span style={{ color: 'var(--text-muted)' }}>Memory Usage</span>
+              <span style={{ color: 'var(--text)' }}>{systemInfo?.memoryUsage || '—'}</span>
             </div>
 
             <div className="progress-bar-fancy-container" style={{ margin: '8px 0 16px 0' }}>
-              <div className="progress-bar-fancy-fill" style={{ width: '0%', background: 'linear-gradient(90deg, #F59E0B 0%, #EF4444 100%)' }} />
+              <div className="progress-bar-fancy-fill" style={{ width: systemInfo?.memoryUsage || '0%', background: 'linear-gradient(90deg, #F59E0B 0%, #EF4444 100%)' }} />
             </div>
 
             <div style={{ display: 'flex', flexDirection: 'column', gap: '6px', fontSize: '12px', color: 'var(--text-muted)' }}>
               <div style={{ display: 'flex', justifyContent: 'space-between' }}>
-                <span>Video Archives:</span>
-                <strong style={{ color: 'var(--text)' }}>N/A</strong>
+                <span>CPU Usage:</span>
+                <strong style={{ color: 'var(--text)' }}>{systemInfo?.cpuUsage || 'N/A'}</strong>
               </div>
               <div style={{ display: 'flex', justifyContent: 'space-between' }}>
-                <span>Database Snapshots:</span>
-                <strong style={{ color: 'var(--text)' }}>N/A</strong>
+                <span>Disk Storage:</span>
+                <strong style={{ color: 'var(--text)' }}>{systemInfo?.storageUsed || 'N/A'}</strong>
               </div>
               <div style={{ display: 'flex', justifyContent: 'space-between' }}>
-                <span>Logs & Diagnostics:</span>
-                <strong style={{ color: 'var(--text)' }}>N/A</strong>
+                <span>Server Status:</span>
+                <strong style={{ color: systemInfo?.serverStatus === 'Online' ? 'var(--success)' : 'var(--danger)' }}>
+                  {systemInfo?.serverStatus || 'N/A'}
+                </strong>
+              </div>
+              <div style={{ display: 'flex', justifyContent: 'space-between' }}>
+                <span>Database:</span>
+                <strong style={{ color: systemInfo?.databaseStatus === 'Connected' ? 'var(--success)' : 'var(--danger)' }}>
+                  {systemInfo?.databaseStatus || 'N/A'}
+                </strong>
               </div>
             </div>
           </div>
+
+          {systemInfo && (
+            <form key={JSON.stringify([systemInfo.backupScheduleSince, systemInfo.backupFrequency])}
+              style={{ display: 'grid', gap: '8px', marginTop: '16px' }}
+              onSubmit={event => {
+                event.preventDefault();
+                const values = new FormData(event.currentTarget);
+                void saveBackupSchedule({ autoBackup: values.has('autoBackup'), backupFrequency: values.get('backupFrequency') });
+              }}>
+              <label><input type="checkbox" name="autoBackup" defaultChecked={Boolean(systemInfo.autoBackup && systemInfo.backupScheduleSince)} /> Enable automatic backups</label>
+              <label>Backup frequency{' '}
+                <select name="backupFrequency" defaultValue={systemInfo.backupFrequency || 'Daily'}>
+                  <option value="Daily">Every 24 hours</option>
+                  <option value="Weekly">Every 7 days</option>
+                  <option value="Monthly">Every 30 days</option>
+                </select>
+              </label>
+              <button type="submit" className="btn-default">Save backup schedule</button>
+              <small>Last full backup: {systemInfo.lastFullBackup ? new Date(systemInfo.lastFullBackup).toLocaleString() : 'Not yet run'}</small>
+            </form>
+          )}
 
           <button 
             className="btn-primary-rect" 

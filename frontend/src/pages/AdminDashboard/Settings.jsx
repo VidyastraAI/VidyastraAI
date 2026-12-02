@@ -1,134 +1,81 @@
-import React from 'react';
-import { Settings } from 'lucide-react';
+import { useEffect, useState } from 'react';
+import { Bell, BookOpen, Mail, Settings, ShieldCheck } from 'lucide-react';
+import api from '../../services/api';
+import '../dashboard-panels.css';
 
-const AdminSettings = ({
-  settingsForm,
-  setSettingsForm,
-  handleSaveSettings,
-  triggerToast
-}) => {
-  return (
-    <div className="animate-fade-in">
-      <div className="settings-layout">
-        {/* Left side nav links */}
-        <div className="settings-nav-sidebar">
-          <span className="settings-nav-link active">General Platform</span>
-          <span className="settings-nav-link" onClick={() => triggerToast("SMTP Configuration loaded", "info")}>SMTP Relay Setup</span>
-          <span className="settings-nav-link" onClick={() => triggerToast("Authentication audit policies loaded", "info")}>Auth Credentials Policies</span>
-          <span className="settings-nav-link" onClick={() => triggerToast("Data Retention logs audit loaded", "info")}>Log Retention Policies</span>
-        </div>
+function Policy({ label, description, checked, onChange }) {
+  return <label className="policy-row"><span><strong>{label}</strong><small>{description}</small></span>
+    <input type="checkbox" role="switch" checked={checked} onChange={e => onChange(e.target.checked)} />
+  </label>;
+}
 
-        {/* Settings Input Form */}
-        <div className="gorgeous-card">
-          <h3 className="section-header-title">
-            <Settings className="h-5 w-5 text-indigo-600" />
-            <span>System Parameters Configuration</span>
-          </h3>
+export default function AdminSettings() {
+  const [baseline, setBaseline] = useState(null);
+  const [changes, setChanges] = useState({});
+  const [version, setVersion] = useState(0);
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState('');
+  const [saved, setSaved] = useState(false);
+  useEffect(() => {
+    let current = true;
+    api.getSettings().then(value => { if (current) setBaseline(value); })
+      .catch(err => { if (current) setError(err.message); });
+    return () => { current = false; };
+  }, [version]);
 
-          <form onSubmit={handleSaveSettings}>
-            <div className="form-group-control">
-              <label className="form-label-styled">Academic Site Title</label>
-              <input 
-                type="text" 
-                className="form-input-text" 
-                value={settingsForm.siteTitle}
-                onChange={(e) => setSettingsForm({...settingsForm, siteTitle: e.target.value})}
-              />
-            </div>
-
-            <div className="form-group-control">
-              <label className="form-label-styled">System Notification Email Address</label>
-              <input 
-                type="email" 
-                className="form-input-text" 
-                value={settingsForm.adminEmail}
-                onChange={(e) => setSettingsForm({...settingsForm, adminEmail: e.target.value})}
-              />
-            </div>
-
-            <div style={{ display: 'grid', gridTemplateColumns: '2fr 1fr', gap: '12px' }}>
-              <div className="form-group-control">
-                <label className="form-label-styled">SMTP Relay Hostname</label>
-                <input 
-                  type="text" 
-                  className="form-input-text" 
-                  value={settingsForm.smtpHost}
-                  onChange={(e) => setSettingsForm({...settingsForm, smtpHost: e.target.value})}
-                />
-              </div>
-              <div className="form-group-control">
-                <label className="form-label-styled">SMTP Port</label>
-                <input 
-                  type="text" 
-                  className="form-input-text" 
-                  value={settingsForm.smtpPort}
-                  onChange={(e) => setSettingsForm({...settingsForm, smtpPort: e.target.value})}
-                />
-              </div>
-            </div>
-
-            <div className="form-group-control">
-              <label className="form-label-styled">SMTP Username</label>
-              <input 
-                type="text" 
-                className="form-input-text" 
-                value={settingsForm.smtpUser}
-                onChange={(e) => setSettingsForm({...settingsForm, smtpUser: e.target.value})}
-              />
-            </div>
-
-            <div className="form-group-control">
-              <label className="form-label-styled">SMTP Password / API Key</label>
-              <input 
-                type="password" 
-                className="form-input-text" 
-                value={settingsForm.smtpPass}
-                onChange={(e) => setSettingsForm({...settingsForm, smtpPass: e.target.value})}
-              />
-            </div>
-
-            <div style={{ margin: '20px 0' }}>
-              <h4 style={{ margin: '0 0 10px 0', fontSize: '13px', fontWeight: '700', textTransform: 'uppercase', letterSpacing: '0.5px', color: 'var(--text-muted)' }}>
-                Automated Trigger Alerts
-              </h4>
-
-              <div className="toggle-switch-row">
-                <div>
-                  <strong style={{ fontSize: '13px', color: 'var(--text)' }}>Notify on New Users Registration</strong>
-                  <span style={{ fontSize: '11px', color: 'var(--text-muted)', display: 'block' }}>Email admins when new students register</span>
-                </div>
-                <button 
-                  type="button"
-                  className={`toggle-switch-btn ${settingsForm.notifyOnNewUsers ? 'active' : ''}`}
-                  onClick={() => setSettingsForm({...settingsForm, notifyOnNewUsers: !settingsForm.notifyOnNewUsers})}
-                >
-                  <div className="toggle-switch-handle" />
-                </button>
-              </div>
-
-              <div className="toggle-switch-row">
-                <div>
-                  <strong style={{ fontSize: '13px', color: 'var(--text)' }}>Enforce Student Verification</strong>
-                  <span style={{ fontSize: '11px', color: 'var(--text-muted)', display: 'block' }}>Require email verification link response</span>
-                </div>
-                <button 
-                  type="button"
-                  className={`toggle-switch-btn ${settingsForm.requireEmailVerification ? 'active' : ''}`}
-                  onClick={() => setSettingsForm({...settingsForm, requireEmailVerification: !settingsForm.requireEmailVerification})}
-                >
-                  <div className="toggle-switch-handle" />
-                </button>
-              </div>
-            </div>
-
-            <button type="submit" className="btn-primary-rect" style={{ width: '100%', justifyContent: 'center' }}>
-              Save System Configurations
-            </button>
-          </form>
-        </div>
-      </div>
-    </div>
-  );
-};
-
-export default AdminSettings;
+  const form = { ...baseline, ...changes };
+  function change(field, value) {
+    setSaved(false);
+    setError('');
+    setChanges(prev => {
+      const next = { ...prev, [field]: value };
+      if (value === (baseline[field] ?? '') || (field === 'smtpPass' && !value)) delete next[field];
+      return next;
+    });
+  }
+  async function save(event) {
+    event.preventDefault();
+    if (busy) return;
+    setBusy(true);
+    setError('');
+    try {
+      const result = await api.updateSettings(changes);
+      setBaseline(result.settings);
+      document.title = result.settings.siteTitle;
+      setChanges({});
+      setSaved(true);
+    } catch (err) { setError(err.message); }
+    finally { setBusy(false); }
+  }
+  if (!baseline) return <div className="gorgeous-card" role={error ? 'alert' : 'status'}>{error || 'Loading settings…'} {error && <button className="panel-button" onClick={() => { setError(''); setVersion(v => v + 1); }}>Retry</button>}</div>;
+  const policy = (key, label, description) => <Policy label={label} description={description} checked={Boolean(form[key])} onChange={value => change(key, value)} />;
+  return <form className="panel-settings" onSubmit={save}>
+    <fieldset disabled={busy} className="policy-grid">
+      <section className="gorgeous-card"><h2 className="panel-heading"><BookOpen />Course publishing</h2>
+        {policy('requireMaterialReview', 'Review new documents before publication', 'Send new documents to moderation before students can open them. Recordings publish after processing.')}
+      </section>
+      <section className="gorgeous-card"><h2 className="panel-heading"><ShieldCheck />Student access</h2>
+        {policy('requireEmailVerification', 'Verify new student email addresses', 'New self-registered students must confirm their email before signing in.')}
+        <p className="panel-muted"><Mail size={15}/> Email delivery {baseline.mailConfigured ? 'configured' : 'needs configuration'}</p>
+      </section>
+      <section className="gorgeous-card"><h2 className="panel-heading"><Bell />Admin notifications</h2>
+        {policy('moderationAlerts', 'Materials awaiting review', 'Show pending submissions in the admin notification inbox.')}
+        {policy('notifyOnNewUsers', 'New student registrations', 'Show an inbox notification when a student creates an account.')}
+      </section>
+      <section className="gorgeous-card"><h2 className="panel-heading"><Settings />Platform</h2>
+        <label className="panel-field">Browser tab title<input required maxLength={120} value={form.siteTitle || ''} onChange={e => change('siteTitle', e.target.value)}/></label>
+        <details className="panel-mail"><summary>Advanced email delivery</summary>
+          <div className="panel-mail-fields">
+            {[['smtpHost','SMTP host','text'],['smtpPort','Port','number'],['smtpUser','Username','text'],['smtpPass','Password','password']].map(([key, label, type]) =>
+              <label key={key} className="panel-field">{label}<input type={type} value={form[key] ?? ''} autoComplete={key === 'smtpPass' ? 'new-password' : 'off'}
+                min={key === 'smtpPort' ? 1 : undefined} max={key === 'smtpPort' ? 65535 : undefined}
+                placeholder={key === 'smtpPass' && baseline.smtpPassConfigured ? 'Saved password' : undefined}
+                onChange={e => change(key, key === 'smtpPort' && e.target.value ? Number(e.target.value) : e.target.value)} /></label>)}
+          </div>
+        </details>
+      </section>
+    </fieldset>
+    <div className="panel-save">{error && <span role="alert">{error}</span>}{saved && <span role="status">Settings saved.</span>}
+      <button type="submit" className="btn-primary-rect" disabled={busy || !Object.keys(changes).length}>{busy ? 'Saving…' : 'Save changes'}</button></div>
+  </form>;
+}

@@ -1,5 +1,11 @@
-import React, { useState, useEffect } from 'react';
-import api from '../../services/api';
+import useMobileDrawer from '../../hooks/useMobileDrawer';
+import { useState, useEffect } from 'react';
+import api, { apiRequest, BASE_URL } from '../../services/api';
+import useDashboardTab from '../../hooks/useDashboardTab';
+import useLectureLibrary from '../../hooks/useLectureLibrary';
+import LecturesArchive from '../LecturesArchive';
+import { Film } from 'lucide-react';
+import useClassroomRecorder from './useClassroomRecorder';
 import { 
   GraduationCap, 
   LayoutDashboard, 
@@ -33,11 +39,74 @@ import AIAssistant from './AIAssistant';
 import MessagesAnnounce from './MessagesAnnounce';
 import ProfileSettings from './ProfileSettings';
 
+
+
+const mapAssignments = entries => entries.map(ass => ({
+  id: ass._id || ass.id,
+  course: ass.course,
+  student: ass.studentName || 'Student',
+  assignment: ass.assignmentTitle || 'Assignment',
+  submission: ass.submissionText || ass.submittedFile, description: ass.description,
+  date: ass.submittedDate ? new Date(ass.submittedDate).toLocaleString([], { dateStyle: 'medium', timeStyle: 'short' }) : '—',
+  deadlineStatus: ass.deadlineStatus,
+  status: ass.status === 'EVALUATED' ? 'Graded' : ass.status === 'ASSIGNED' ? 'Assigned' : 'Pending review',
+  grade: ass.grade !== null && ass.grade !== undefined ? `${ass.grade} / 50` : ''
+}));
+const mapThreads = entries => entries.map(t => ({
+  id: t._id || t.id,
+  studentName: t.studentName,
+  subject: t.subject,
+  unread: t.unread,
+  messages: (t.messages || []).map(m => ({
+    sender: m.sender === 'faculty' ? 'teacher' : 'student',
+    text: m.text,
+    time: m.time && /^\d{4}-/.test(m.time) ? new Date(m.time).toLocaleString() : m.time
+  }))
+}));
+
+function mapProcessingTask(task) {
+  const label = status => status === 'Completed' ? 'Success'
+    : status === 'Processing' ? `Processing (${task.progress || 0}%)` : status;
+  return {
+    id: task._id || task.id,
+    topic: task.topic,
+    course: task.course,
+    transcript: label(task.transcriptStatus),
+    summary: label(task.summaryStatus),
+    quiz: task.transcriptStatus === 'Completed' && task.quizStatus === 'Processing' ? 'Processing' : label(task.quizStatus),
+    date: new Date(task.createdAt).toLocaleDateString(),
+    status: task.quizStatus === 'Processing' ? 'Processing' : task.transcriptStatus,
+    progress: task.progress || 0,
+    statusMessage: task.statusMessage || '',
+    error: task.error,
+    canRetry: (task.transcriptStatus === 'Failed' && Boolean(task.filename)) ||
+      (task.transcriptStatus === 'Completed' && task.quizStatus === 'Failed' && Boolean(task.jobId)),
+    quizOnlyRetry: task.transcriptStatus === 'Completed' && task.quizStatus === 'Failed'
+  };
+}
+
+function mapLibraryResource(lecture) {
+  return {
+    id: lecture._id || lecture.id,
+    title: lecture.title,
+    subject: lecture.courseCode,
+    date: new Date(lecture.uploadDate || lecture.createdAt).toLocaleDateString(),
+    status: lecture.published === false ? 'Draft' : 'Published',
+    resourceUrl: lecture.resourceUrl,
+    moderationStatus: lecture.moderationStatus,
+    resourceType: lecture.resourceType,
+    facultyName: lecture.facultyName,
+    hasAI: Boolean(lecture.hasAI)
+  };
+}
+
 const FacultyLayout = ({ user, onLogout }) => {
   // Navigation & UI States
-  const [activeTab, setActiveTab] = useState('dashboard');
+  const [activeTab, setActiveTab] = useDashboardTab('/fdashboard', ['courses','live','record','processing','library','archive','students','assignments','analytics','assistant','messages','settings']);
   const [sidebarOpen, setSidebarOpen] = useState(false);
+  useMobileDrawer(sidebarOpen, setSidebarOpen);
   const [toast, setToast] = useState(null);
+  const [dataError, setDataError] = useState('');
 
   // Toast Helper
   const triggerToast = (message, type = 'success') => {
@@ -56,34 +125,16 @@ const FacultyLayout = ({ user, onLogout }) => {
     autoGrader: false
   });
 
-  // Scheduled Timetable
-  const [todayClasses, setTodayClasses] = useState([]);
-
-  // Video Streaming Simulator Configs
-  const [recCourse, setRecCourse] = useState('CS201');
+  const [recCourse, setRecCourse] = useState('');
   const [recTopic, setRecTopic] = useState('');
-  const [recQuality, setRecQuality] = useState('1080p');
+  const [recQuality, setRecQuality] = useState('720p');
+  const [recCamera, setRecCamera] = useState('');
   const [recMic, setRecMic] = useState('Default Input');
-  const [isRecording, setIsRecording] = useState(false);
-  const [recordingSeconds, setRecordingSeconds] = useState(0);
-  const [recordingIntervalId, setRecordingIntervalId] = useState(null);
+  const recorder = useClassroomRecorder({ course: recCourse, topic: recTopic, quality: recQuality, microphone: recMic, camera: recCamera, studioOpen: activeTab === 'record' });
 
-  const startMockRecording = () => {
-    setIsRecording(true);
-    setRecordingSeconds(0);
-    const interval = setInterval(() => {
-      setRecordingSeconds((prev) => prev + 1);
-    }, 1000);
-    setRecordingIntervalId(interval);
-    triggerToast("Live classroom recording initiated.");
-  };
-
-  const stopMockRecording = () => {
-    setIsRecording(false);
-    clearInterval(recordingIntervalId);
-    setRecordingIntervalId(null);
-    triggerToast("Recording paused. Syncing file to processing stream...");
-  };
+  const [pushingLiveQuiz, setPushingLiveQuiz] = useState(false);
+  const [liveQuizPushed, setLiveQuizPushed] = useState(false);
+  const [quizError, setQuizError] = useState('');
 
   const formatRecTime = (totalSeconds) => {
     const hours = Math.floor(totalSeconds / 3600);
@@ -92,47 +143,89 @@ const FacultyLayout = ({ user, onLogout }) => {
     return `${hours.toString().padStart(2, '0')}:${minutes.toString().padStart(2, '0')}:${seconds.toString().padStart(2, '0')}`;
   };
 
-  // AI Pipeline Tasks
+  const handlePushLiveQuiz = async (content) => {
+    setPushingLiveQuiz(true);
+    setLiveQuizPushed(false);
+    setQuizError('');
+    try {
+      await api.pushLiveQuiz(recCourse, recTopic.trim(), content);
+      setLiveQuizPushed(true);
+      triggerToast("Quiz published to enrolled students.");
+    } catch (err) {
+      setQuizError(err.message);
+    } finally {
+      setPushingLiveQuiz(false);
+    }
+  };
+
+  // Resources Inventory & AI Pipeline Tasks
+  const library = useLectureLibrary(mapLibraryResource);
+  const { items: libraryResources, setItems: setLibraryResources, refresh: refreshLibrary } = library;
+  const [libSearch, setLibSearch] = useState('');
   const [processingTasks, setProcessingTasks] = useState([]);
   const [refreshingQueue, setRefreshingQueue] = useState(false);
 
   const refreshProcessingQueue = async () => {
     setRefreshingQueue(true);
     try {
-      const tasksRes = await api.getFacultyProcessingCenter();
-      if (tasksRes && tasksRes.data) {
-        setProcessingTasks(tasksRes.data);
-      } else if (Array.isArray(tasksRes)) {
-        setProcessingTasks(tasksRes);
-      }
-      triggerToast("AI compilation pipelines synced.");
+      const tasks = await api.getFacultyProcessingCenter();
+      setProcessingTasks(tasks.map(mapProcessingTask));
+      refreshLibrary();
     } catch (err) {
       console.error(err);
+      triggerToast("Failed to sync pipelines.", "error");
     } finally {
       setRefreshingQueue(false);
     }
   };
 
-  // Resources Inventory
-  const [libraryResources, setLibraryResources] = useState([]);
-  const [libSearch, setLibSearch] = useState('');
+  const processingIds = processingTasks.filter(task => task.status === 'Processing').map(task => task.id).join(',');
+  useEffect(() => {
+    if (!processingIds) return;
+    const pending = new Set(processingIds.split(','));
+    let active = true;
+    let timer;
+    async function poll() {
+      try {
+        const tasks = (await api.getFacultyProcessingCenter()).map(mapProcessingTask);
+        if (!active) return;
+        if (tasks.some(task => pending.has(task.id) && task.status !== 'Processing')) refreshLibrary();
+        setProcessingTasks(tasks);
+      } catch { /* The next poll retries. */ }
+      if (active) timer = setTimeout(poll, 4000);
+    }
+    timer = setTimeout(poll, 4000);
+    return () => { active = false; clearTimeout(timer); };
+  }, [processingIds, refreshLibrary]);
 
-  const togglePublishStatus = (id) => {
-    setLibraryResources((prev) =>
-      prev.map((res) => {
-        if (res.id === id) {
-          const next = res.status === 'Published' ? 'Draft' : 'Published';
-          triggerToast(`Resource status updated to: ${next}`);
-          return { ...res, status: next };
-        }
-        return res;
-      })
-    );
+  const togglePublishStatus = async (id) => {
+    const resource = libraryResources.find(item => item.id === id);
+    if (!resource) return;
+    try {
+      const result = await api.setLecturePublished(id, resource.status !== 'Published');
+      setLibraryResources(items => items.map(item => item.id === id ? mapLibraryResource(result.data) : item));
+    } catch (err) {
+      triggerToast(err.message, 'error');
+    }
   };
 
-  const deleteLibraryResource = (id) => {
-    setLibraryResources((prev) => prev.filter((res) => res.id !== id));
-    triggerToast("Document purged from syllabus inventory.");
+  const requestReview = async id => {
+    try {
+      const result = await apiRequest('/faculty/content-library/' + id + '/review', { method: 'POST' });
+      setLibraryResources(items => items.map(item => item.id === id ? mapLibraryResource(result.data) : item));
+      triggerToast('Lecture submitted for review.');
+    } catch (error) { triggerToast(error.message, 'error'); }
+  };
+
+  const deleteLibraryResource = async (id) => {
+    try {
+      await api.deleteLecture(id);
+      setLibraryResources((prev) => prev.filter((res) => res.id !== id));
+      triggerToast("Document purged from syllabus inventory.");
+    } catch (err) {
+      console.error(err);
+      triggerToast("Failed to purge lecture document.", "error");
+    }
   };
 
   // Student directory & roster metrics
@@ -141,6 +234,9 @@ const FacultyLayout = ({ user, onLogout }) => {
 
   // Course management list
   const [courses, setCourses] = useState([]);
+  const courseSchedule = courses.map(course => ({
+    id: course.id, code: course.code, subject: course.name, time: course.schedule
+  }));
 
   // Tasks grading panel
   const [assignments, setAssignments] = useState([]);
@@ -148,66 +244,63 @@ const FacultyLayout = ({ user, onLogout }) => {
   const [gradingScore, setGradingScore] = useState('');
   const [gradingFeedback, setGradingFeedback] = useState('');
 
+  // AI settings metric state
+  const [chatThreads, setChatThreads] = useState([]);
+
   // Fetch real data on mount
   useEffect(() => {
     const loadFacultyData = async () => {
       try {
-        const profRes = await api.getTeacherProfile();
-        if (profRes && profRes.data) {
+        const results = await Promise.allSettled([
+          api.getTeacherProfile(), api.getFacultyStudents(), api.getFacultyAssignments(),
+          api.getFacultyProcessingCenter(), api.getFacultyMessages(), api.getFacultyCourses()
+        ]);
+        const [profRes, studentsRes, assignmentsRes, tasksRes, msgsRes, coursesRes] =
+          results.map(result => result.status === 'fulfilled' ? result.value : null);
+        if (results.some(result => result.status === 'rejected')) {
+          setDataError('Some dashboard records could not load. Refresh to try again.');
+        }
+        if (profRes && profRes.success && profRes.data) {
           setProfile(prev => ({
             ...prev,
             name: profRes.data.name || prev.name,
             email: profRes.data.email || prev.email,
+            facultyId: profRes.data.facultyId,
             department: profRes.data.department || prev.department,
             phone: profRes.data.phone || prev.phone,
-            office: profRes.data.office || prev.office
+            office: profRes.data.office || prev.office,
+            smsAlerts: profRes.data.smsAlerts !== undefined ? profRes.data.smsAlerts : prev.smsAlerts,
+            autoGrader: profRes.data.autoGrader !== undefined ? profRes.data.autoGrader : prev.autoGrader
           }));
         }
 
-        const studentsRes = await api.getFacultyStudents();
-        if (studentsRes && studentsRes.data) {
-          setStudents(studentsRes.data);
-        } else if (Array.isArray(studentsRes)) {
-          setStudents(studentsRes);
-        }
 
-        const assignmentsRes = await api.getFacultyAssignments();
-        if (assignmentsRes && assignmentsRes.data) {
-          const mappedAssignments = assignmentsRes.data.map(ass => ({
-            id: ass._id || ass.id,
-            student: ass.studentId || 'Student',
-            assignment: ass.title || ass.assignment || 'Assignment',
-            date: new Date(ass.createdAt || ass.date).toLocaleDateString(),
-            status: ass.status || 'Pending',
-            grade: ass.marks ? `${ass.marks} / 50` : ''
-          }));
-          setAssignments(mappedAssignments);
-        }
+        const rawStudents = studentsRes?.data || (Array.isArray(studentsRes) ? studentsRes : []);
+        setStudents(rawStudents);
 
-        const tasksRes = await api.getFacultyProcessingCenter();
-        if (tasksRes && tasksRes.data) {
-          setProcessingTasks(tasksRes.data);
-        } else if (Array.isArray(tasksRes)) {
-          setProcessingTasks(tasksRes);
-        }
+        const rawAssignments = assignmentsRes?.data || (Array.isArray(assignmentsRes) ? assignmentsRes : []);
+        setAssignments(mapAssignments(rawAssignments));
 
-        const msgsRes = await api.getFacultyMessages();
-        if (msgsRes && msgsRes.data) {
-          setChatThreads(msgsRes.data);
-        } else if (Array.isArray(msgsRes)) {
-          setChatThreads(msgsRes);
-        }
+        setProcessingTasks((tasksRes || []).map(mapProcessingTask));
 
-        const coursesRes = await api.getCourses();
+        const rawMsgs = msgsRes?.data || (Array.isArray(msgsRes) ? msgsRes : []);
+        setChatThreads(mapThreads(rawMsgs));
+
+
         if (coursesRes) {
           const mappedCourses = coursesRes.map(c => ({
+            ...c,
             code: c.code,
             name: c.name,
             studentsCount: c.enrollments || 0,
             progress: c.progress || 0,
-            bgGradient: 'from-blue-500 to-indigo-600'
+            bgGradient: 'from-blue-500 to-indigo-600',
+            id: c._id || c.id,
+            schedule: c.schedule || '',
+            semester: c.semester || ''
           }));
           setCourses(mappedCourses);
+
         }
       } catch (err) {
         console.error("Failed to load faculty dashboard data", err);
@@ -217,9 +310,23 @@ const FacultyLayout = ({ user, onLogout }) => {
     loadFacultyData();
   }, []);
 
+  const refreshAssignments = async () => {
+    setAssignments(mapAssignments((await api.getFacultyAssignments()).data));
+  };
+  const refreshInbox = async () => setChatThreads(mapThreads(await api.getFacultyMessages()));
+  useEffect(() => {
+    if (activeTab !== 'messages' && activeTab !== 'assignments') return;
+    let active = true;
+    const loadTab = activeTab === 'messages'
+      ? api.getFacultyMessages().then(rows => { if (active) setChatThreads(mapThreads(rows)); })
+      : api.getFacultyAssignments().then(result => { if (active) setAssignments(mapAssignments(result.data)); });
+    loadTab.catch(err => { if (active) setDataError(err.message); });
+    return () => { active = false; };
+  }, [activeTab]);
+
   const submitGradeAction = async () => {
-    if (!gradingScore.trim()) {
-      alert("Please specify a score!");
+    if (!gradingScore.trim() || !Number.isFinite(Number(gradingScore)) || Number(gradingScore) < 0 || Number(gradingScore) > 50) {
+      triggerToast("Enter a score from 0 to 50.", "error");
       return;
     }
     try {
@@ -237,93 +344,115 @@ const FacultyLayout = ({ user, onLogout }) => {
         })
       );
       triggerToast(`Submission successfully marked! Score: ${gradingScore}/50.`);
-    } catch (err) {
-      console.error(err);
-      triggerToast("Failed to submit grade.", "error");
-    } finally {
       setActiveGradeAssignment(null);
       setGradingScore('');
       setGradingFeedback('');
-    }
-  };
-
-  // Chat/Assistant parameters
-  const [aiChatMessages, setAiChatMessages] = useState([
-    { sender: 'ai', text: `Hello ${user?.name || 'Professor'}! I am your Vidyastra Faculty Copilot. ✦\nHow can I support your classroom prep today? I can auto-draft announcements, generate SQL/DSA quizzes, or compile transcripts.`, time: new Date().toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' }) }
-  ]);
-  const [aiChatInput, setAiChatInput] = useState('');
-  const [aiChatTyping, setAiChatTyping] = useState(false);
-
-  const facultyAiSuggestions = [
-    { label: "Draft class announcement for DSA assignment postponement", prompt: "Write an email draft postponing assignment 4 deadline by 2 days." },
-    { label: "Generate 3 SQL Joins practice questions", prompt: "Generate 3 database SQL practice questions on Joins and Subqueries." },
-    { label: "Outline next lecture: Process Synchronization", prompt: "Provide a quick 5-bullet lecture outline for Operating Systems Process Synchronization concepts." }
-  ];
-
-  const handleSendAiAssistantMessage = async (textToSend) => {
-    if (!textToSend.trim()) return;
-    const userMsg = { sender: 'user', text: textToSend, time: new Date().toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' }) };
-    setAiChatMessages(prev => [...prev, userMsg]);
-    setAiChatInput('');
-    setAiChatTyping(true);
-
-    try {
-      const res = await api.askAI(textToSend);
-      const reply = res.answer || res.content || JSON.stringify(res);
-      setAiChatMessages(prev => [...prev, {
-        sender: 'ai',
-        text: reply,
-        time: new Date().toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' })
-      }]);
-    } catch (err) {
-      setAiChatMessages(prev => [...prev, {
-        sender: 'ai',
-        text: "Error connecting to Vidyastra AI system: " + (err.message || err),
-        time: new Date().toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' })
-      }]);
-    } finally {
-      setAiChatTyping(false);
-    }
+    } catch (err) { triggerToast(err.message, 'error'); }
   };
 
   // Student messaging threads
-  const [chatThreads, setChatThreads] = useState([]);
   const [activeMessageThread, setActiveMessageThread] = useState(null);
   const [messageReplyText, setMessageReplyText] = useState('');
 
-  const sendFacultyMessageReply = () => {
-    if (!messageReplyText.trim()) return;
-    setChatThreads((prev) =>
-      prev.map((thread) => {
-        if (thread.id === activeMessageThread) {
-          return {
-            ...thread,
-            messages: [
-              ...thread.messages,
-              {
-                sender: 'teacher',
-                text: messageReplyText,
-                time: new Date().toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' }),
-              },
-            ],
-          };
-        }
-        return thread;
-      })
-    );
-    setMessageReplyText('');
-    triggerToast("Message sent to student inbox.");
+  const sendFacultyMessageReply = async () => {
+    if (!messageReplyText.trim() || !activeMessageThread) return;
+    try {
+      await api.replyFacultyMessage(activeMessageThread, messageReplyText);
+      setChatThreads((prev) =>
+        prev.map((thread) => {
+          if (thread.id === activeMessageThread) {
+            return {
+              ...thread,
+              messages: [
+                ...thread.messages,
+                {
+                  sender: 'teacher',
+                  text: messageReplyText,
+                  time: new Date().toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' }),
+                },
+              ],
+            };
+          }
+          return thread;
+        })
+      );
+      setMessageReplyText('');
+      triggerToast("Message sent to student inbox.");
+    } catch (err) {
+      console.error(err);
+      triggerToast("Failed to reply to message thread.", "error");
+    }
   };
 
-  const handleSaveProfile = (e) => {
+  const handleSaveProfile = async (e) => {
     e.preventDefault();
-    triggerToast("Profile configurations updated.");
+    try {
+      await api.updateTeacherProfile(profile);
+      triggerToast("Profile configurations updated.");
+    } catch (err) {
+      console.error(err);
+      triggerToast("Failed to save profile.", "error");
+    }
+  };
+
+  const [uploading, setUploading] = useState(false);
+
+
+  const handleUploadVideo = async (file, course, topic, additionalCourses = []) => {
+    if (!file || !course || !topic) {
+      triggerToast("Please fill all fields and select a video file.", "error");
+      return;
+    }
+    setUploading(true);
+    try {
+      const formData = new FormData();
+      formData.append("video", file);
+      formData.append("course", course);
+      formData.append("topic", topic);
+      formData.append("additionalCourses", JSON.stringify(additionalCourses));
+      const token = localStorage.getItem('token');
+      const response = await fetch(`${BASE_URL}/faculty/processing-center/upload`, {
+        method: 'POST',
+        headers: {
+          ...(token ? { 'Authorization': `Bearer ${token}` } : {})
+        },
+        body: formData
+      });
+      if (!response.ok) {
+        const errorData = await response.json().catch(() => ({}));
+        throw new Error(errorData.message || "Upload failed");
+      }
+      triggerToast("Video uploaded and queued for AI processing.");
+      
+      // Sync processing tasks queue
+      await refreshProcessingQueue();
+      
+      // Navigate to Processing Center tab
+      setActiveTab('processing');
+    } catch (err) {
+      console.error(err);
+      triggerToast("Upload failed: " + err.message, "error");
+    } finally {
+      setUploading(false);
+    }
   };
 
   return (
     <div className="vidyastra-container">
       {/* Global CSS Embedded Styles */}
       <style>{`
+        /* ... existing styles ... */
+        .sidebar-overlay {
+          position: fixed;
+          top: 0; left: 0; right: 0; bottom: 0;
+          background: rgba(15, 23, 42, 0.4);
+          backdrop-filter: blur(2px);
+          z-index: 999;
+          display: none;
+        }
+        @media (max-width: 1024px) {
+          .sidebar-overlay.open { display: block; }
+        }
         .vidyastra-container {
           display: flex;
           min-height: 100vh;
@@ -538,10 +667,16 @@ const FacultyLayout = ({ user, onLogout }) => {
         @media (max-width: 1024px) {
           .sidebar { transform: translateX(-260px); }
           .sidebar.open { transform: translateX(0); }
-          .main-workspace { margin-left: 0; }
+          .main-workspace { margin-left: 0; min-width: 0; transition: none; }
           .mobile-menu-toggle { display: block; }
           .workspace-header { padding: 0 16px; }
           .workspace-content { padding: 20px 16px; }
+        }
+        @media (max-width: 768px) {
+          .metrics-grid { grid-template-columns: 1fr !important; }
+          .dashboard-main-grid { grid-template-columns: 1fr !important; }
+          .fancy-table-container { overflow-x: auto; }
+          .vidyastra-container { flex-direction: column; }
         }
         .gorgeous-card {
           background-color: white;
@@ -626,7 +761,13 @@ const FacultyLayout = ({ user, onLogout }) => {
           align-items: center;
           gap: 6px;
         }
-        .faculty-action-btn-styled:hover { opacity: 0.95; }
+         .faculty-action-btn-styled:hover { opacity: 0.95; }
+        .faculty-action-btn-styled:disabled {
+          background-color: #CBD5E1;
+          color: #94A3B8;
+          cursor: not-allowed;
+          opacity: 0.7;
+        }
         .vidyastra-toast {
           position: fixed;
           bottom: 24px;
@@ -667,6 +808,18 @@ const FacultyLayout = ({ user, onLogout }) => {
           color: white;
           position: relative;
         }
+        /* Fallback for Tailwind CSS Gradients used by course.bgGradient */
+        .bg-gradient-to-br {
+          background-image: linear-gradient(to bottom right, var(--tw-gradient-stops, #3b82f6, #4f46e5));
+        }
+        .from-blue-500 { --tw-gradient-from: #3b82f6; --tw-gradient-stops: var(--tw-gradient-from), var(--tw-gradient-to, rgba(59, 130, 246, 0)); }
+        .to-indigo-600 { --tw-gradient-to: #4f46e5; }
+        .from-emerald-500 { --tw-gradient-from: #10b981; --tw-gradient-stops: var(--tw-gradient-from), var(--tw-gradient-to, rgba(16, 185, 129, 0)); }
+        .to-teal-600 { --tw-gradient-to: #0d9488; }
+        .from-purple-500 { --tw-gradient-from: #a855f7; --tw-gradient-stops: var(--tw-gradient-from), var(--tw-gradient-to, rgba(168, 85, 247, 0)); }
+        .to-pink-600 { --tw-gradient-to: #db2777; }
+        .from-amber-500 { --tw-gradient-from: #f59e0b; --tw-gradient-stops: var(--tw-gradient-from), var(--tw-gradient-to, rgba(245, 158, 11, 0)); }
+        .to-orange-600 { --tw-gradient-to: #ea580c; }
         .course-fancy-body {
           padding: 24px;
           display: flex;
@@ -1016,13 +1169,20 @@ const FacultyLayout = ({ user, onLogout }) => {
         }
       `}</style>
 
+      {/* Sidebar Overlay for mobile */}
+      <div 
+        className={`sidebar-overlay ${sidebarOpen ? 'open' : ''}`} 
+        onClick={() => setSidebarOpen(false)}
+      ></div>
+
       {/* Persistent Left-Aligned Sidebar */}
-      <aside className={`sidebar ${sidebarOpen ? 'open' : ''}`}>
+      <aside id="faculty-dashboard-navigation" className={`sidebar ${sidebarOpen ? 'open' : ''}`}>
         <div className="sidebar-brand">
           <div className="brand-logo-circle">
             <GraduationCap className="text-white h-5 w-5" />
           </div>
           <span className="brand-name">Vidyastra AI</span>
+          <button type="button" className="mobile-sidebar-close" aria-label="Close navigation" onClick={() => setSidebarOpen(false)}><X className="h-5 w-5" /></button>
         </div>
 
         <nav className="sidebar-menu">
@@ -1038,12 +1198,12 @@ const FacultyLayout = ({ user, onLogout }) => {
 
           <button className={`menu-item ${activeTab === 'live' ? 'active' : ''}`} onClick={() => { setActiveTab('live'); setSidebarOpen(false); }}>
             <Tv className="h-4 w-4" />
-            <span>Live Class</span>
+            <span>Course Schedule</span>
           </button>
 
           <button className={`menu-item ${activeTab === 'record' ? 'active' : ''}`} onClick={() => { setActiveTab('record'); setSidebarOpen(false); }}>
             <Video className="h-4 w-4" />
-            <span>Lecture Recorder</span>
+            <span>Lecture Upload & Quizzes</span>
           </button>
 
           <button className={`menu-item ${activeTab === 'processing' ? 'active' : ''}`} onClick={() => { setActiveTab('processing'); setSidebarOpen(false); }}>
@@ -1060,6 +1220,10 @@ const FacultyLayout = ({ user, onLogout }) => {
             <span>Content Library</span>
           </button>
 
+          <button className={`menu-item ${activeTab === 'archive' ? 'active' : ''}`} onClick={() => { setActiveTab('archive'); setSidebarOpen(false); }}>
+            <Film className="h-4 w-4" />
+            <span>Lecture Archive</span>
+          </button>
           <button className={`menu-item ${activeTab === 'students' ? 'active' : ''}`} onClick={() => { setActiveTab('students'); setSidebarOpen(false); }}>
             <Users className="h-4 w-4" />
             <span>Student Roster</span>
@@ -1106,7 +1270,7 @@ const FacultyLayout = ({ user, onLogout }) => {
         {/* Top Header Navigation */}
         <header className="workspace-header">
           <div style={{ display: 'flex', alignItems: 'center', gap: '12px' }}>
-            <button className="mobile-menu-toggle" onClick={() => setSidebarOpen(!sidebarOpen)}>
+            <button type="button" aria-label={sidebarOpen ? "Close navigation" : "Open navigation"} aria-controls="faculty-dashboard-navigation" aria-expanded={sidebarOpen} className="mobile-menu-toggle" onClick={() => setSidebarOpen(!sidebarOpen)}>
               {sidebarOpen ? <X className="h-6 w-6" /> : <Menu className="h-6 w-6" />}
             </button>
             <h1 className="header-title">
@@ -1115,10 +1279,11 @@ const FacultyLayout = ({ user, onLogout }) => {
               {activeTab === 'live' && 'Upcoming Broadcast Schedules'}
               {activeTab === 'record' && 'Virtual Streaming Classroom'}
               {activeTab === 'processing' && 'AI Pipeline Synthesis Status'}
-              {activeTab === 'library' && 'Resource Repository Archive'}
+              {activeTab === 'library' && 'Content library'}
               {activeTab === 'students' && 'Enrolled Students Performance'}
               {activeTab === 'assignments' && 'Student Task Submissions Evaluation'}
-              {activeTab === 'analytics' && 'Platform Performance Analytics'}
+              {activeTab === 'analytics' && 'Teaching analytics'}
+              {activeTab === 'archive' && 'Lecture archive'}
               {activeTab === 'assistant' && 'AI Classroom Assistant'}
               {activeTab === 'messages' && 'Student Inboxes Messages Thread'}
               {activeTab === 'settings' && 'Profile Settings Manager'}
@@ -1127,7 +1292,7 @@ const FacultyLayout = ({ user, onLogout }) => {
 
           <div className="header-actions">
             <div className="user-avatar-profile" onClick={() => setActiveTab('settings')}>
-              <div className="avatar-circle-sm">SV</div>
+              <div className="avatar-circle-sm">{profile.name.split(/\s+/).slice(0, 2).map(part => part[0]).join('')}</div>
               <div className="user-meta-header">
                 <span className="user-name-txt">{profile.name}</span>
                 <span className="user-role-txt">Faculty Instructor</span>
@@ -1138,16 +1303,17 @@ const FacultyLayout = ({ user, onLogout }) => {
 
         {/* Workspace Content Scrollable Area */}
         <div className="workspace-content">
+          {dataError && <p role="alert">{dataError}</p>}
+          {library.error && activeTab !== 'archive' && <p role="alert">{library.error} <button onClick={refreshLibrary}>Reload library</button></p>}
           {activeTab === 'dashboard' && (
             <FacultyHome 
               user={user}
               profile={profile}
-              todayClasses={todayClasses}
+              courseSchedule={courseSchedule}
               students={students}
               processingTasks={processingTasks}
               libraryResources={libraryResources}
               courses={courses}
-              aiSettings={aiSettings}
               setRecCourse={setRecCourse}
               setRecTopic={setRecTopic}
               setActiveTab={setActiveTab}
@@ -1158,6 +1324,7 @@ const FacultyLayout = ({ user, onLogout }) => {
           {activeTab === 'courses' && (
             <MyCourses 
               courses={courses}
+              setCourses={setCourses}
               setLibSearch={setLibSearch}
               setActiveTab={setActiveTab}
               triggerToast={triggerToast}
@@ -1167,26 +1334,31 @@ const FacultyLayout = ({ user, onLogout }) => {
           {activeTab === 'live' && (
             <LiveClass 
               setActiveTab={setActiveTab}
-              todayClasses={todayClasses}
+              courseSchedule={courseSchedule}
               courses={courses}
             />
           )}
 
           {activeTab === 'record' && (
             <LectureRecorder 
-              isRecording={isRecording}
-              recordingSeconds={recordingSeconds}
-              formatRecTime={formatRecTime}
               recCourse={recCourse}
               setRecCourse={setRecCourse}
               recTopic={recTopic}
               setRecTopic={setRecTopic}
               recQuality={recQuality}
               setRecQuality={setRecQuality}
+              recCamera={recCamera} setRecCamera={setRecCamera}
               recMic={recMic}
               setRecMic={setRecMic}
-              startMockRecording={startMockRecording}
-              stopMockRecording={stopMockRecording}
+              {...recorder}
+              formatRecTime={formatRecTime}
+              handleUploadVideo={handleUploadVideo}
+              uploading={uploading}
+              courses={courses}
+              handlePushLiveQuiz={handlePushLiveQuiz}
+              pushingLiveQuiz={pushingLiveQuiz}
+              liveQuizPushed={liveQuizPushed}
+              quizError={quizError}
             />
           )}
 
@@ -1195,6 +1367,8 @@ const FacultyLayout = ({ user, onLogout }) => {
               refreshProcessingQueue={refreshProcessingQueue}
               refreshingQueue={refreshingQueue}
               processingTasks={processingTasks}
+              courses={courses}
+              triggerToast={triggerToast}
             />
           )}
 
@@ -1204,12 +1378,17 @@ const FacultyLayout = ({ user, onLogout }) => {
               setLibSearch={setLibSearch}
               libraryResources={libraryResources}
               togglePublishStatus={togglePublishStatus}
+              requestReview={requestReview}
               deleteLibraryResource={deleteLibraryResource}
             />
           )}
 
           {activeTab === 'students' && (
             <StudentManagement 
+              onRosterChange={async () => {
+                setStudents(await api.getFacultyStudents());
+              }}
+              triggerToast={triggerToast}
               studentSearch={studentSearch}
               setStudentSearch={setStudentSearch}
               students={students}
@@ -1219,39 +1398,40 @@ const FacultyLayout = ({ user, onLogout }) => {
           {activeTab === 'assignments' && (
             <AssignmentAssess 
               assignments={assignments}
+              courses={courses}
               activeGradeAssignment={activeGradeAssignment}
-              setActiveGradeAssignment={setActiveGradeAssignment}
+              setActiveGradeAssignment={item => { setGradingScore(''); setGradingFeedback(''); setActiveGradeAssignment(item); }}
               gradingScore={gradingScore}
               setGradingScore={setGradingScore}
               gradingFeedback={gradingFeedback}
               setGradingFeedback={setGradingFeedback}
+              refreshAssignments={refreshAssignments}
+              autoGrader={profile.autoGrader}
               submitGradeAction={submitGradeAction}
+              triggerToast={triggerToast}
             />
           )}
 
+          {activeTab === 'archive' && <LecturesArchive library={library} />}
           {activeTab === 'analytics' && (
             <Analytics />
           )}
 
           {activeTab === 'assistant' && (
-            <AIAssistant 
-              aiChatMessages={aiChatMessages}
-              aiChatTyping={aiChatTyping}
-              facultyAiSuggestions={facultyAiSuggestions}
-              aiChatInput={aiChatInput}
-              setAiChatInput={setAiChatInput}
-              handleSendAiAssistantMessage={handleSendAiAssistantMessage}
-            />
+            <AIAssistant />
           )}
 
           {activeTab === 'messages' && (
             <MessagesAnnounce 
+              refreshInbox={refreshInbox}
               chatThreads={chatThreads}
+              courses={courses}
               activeMessageThread={activeMessageThread}
               setActiveMessageThread={setActiveMessageThread}
               messageReplyText={messageReplyText}
               setMessageReplyText={setMessageReplyText}
               sendFacultyMessageReply={sendFacultyMessageReply}
+              triggerToast={triggerToast}
             />
           )}
 

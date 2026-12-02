@@ -4,7 +4,7 @@ exports.getNotifications = async (req, res) => {
     try {
 
         const notifications =
-            await Notification.find();
+            await Notification.find({ studentId: req.user.id }).sort({ createdAt: -1 });
 
         res.status(200).json({
             success: true,
@@ -20,4 +20,9 @@ exports.getNotifications = async (req, res) => {
         });
 
     }
+};
+
+exports.markAllRead = async (req, res) => {
+    await Notification.updateMany({ studentId: req.user.id, isRead: false }, { isRead: true });
+    res.json({ success: true });
 };

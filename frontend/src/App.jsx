@@ -1,135 +1,135 @@
-// import React from 'react';
-// import { BrowserRouter as Router, Routes, Route, Navigate } from 'react-router-dom';
-
-// import Login from './pages/Login';
-
-// // --- Admin Imports ---
-// import AdminHome from './pages/AdminDashboard/AdminHome';
-// import CourseManagement from './pages/AdminDashboard/CourseManagement';
-// import ContentModeration from './pages/AdminDashboard/ContentModeration';
-// import AIManager from './pages/AdminDashboard/AIManager';
-// import AnalyticsReports from './pages/AdminDashboard/AnalyticsReports';
-// import NotificationsMgt from './pages/AdminDashboard/NotificationsMgt';
-// import UserManagement from './pages/AdminDashboard/UserManagement';
-// import SystemLogs from './pages/AdminDashboard/SystemLogs';
-// import AdminSettings from './pages/AdminDashboard/Settings';
-
-// // --- Faculty Imports ---
-// import FacultyHome from './pages/FacultyDashboard/FacultyHome';
-// import AIAssistant from './pages/FacultyDashboard/AIAssistant';
-// import Analytics from './pages/FacultyDashboard/Analytics';
-// import AssignmentAssess from './pages/FacultyDashboard/AssignmentAssess';
-// import ContentLibrary from './pages/FacultyDashboard/ContentLibrary';
-// import LectureCenter from './pages/FacultyDashboard/LectureCenter';
-// import LectureRecorder from './pages/FacultyDashboard/LectureRecorder';
-// import LiveClass from './pages/FacultyDashboard/LiveClass';
-// import MessagesAnnounce from './pages/FacultyDashboard/MessagesAnnounce';
-// import MyCoursesFaculty from './pages/FacultyDashboard/MyCourses';
-// import ProfileSettingsFaculty from './pages/FacultyDashboard/ProfileSettings';
-// import StudentManagement from './pages/FacultyDashboard/StudentManagement';
-
-// // --- Student Imports ---
-// import StudentHome from './pages/StudentDashboard/StudentHome';
-// import MyCoursesStudent from './pages/StudentDashboard/MyCourses';
-// import LectureLibrary from './pages/StudentDashboard/LectureLibrary';
-// import AINotes from './pages/StudentDashboard/AINotes';
-// import AIQuiz from './pages/StudentDashboard/AIQuiz';
-// import AITutor from './pages/StudentDashboard/AITutor';
-// import AssignmentsStudent from './pages/StudentDashboard/Assignments';
-// import NotificationsStudent from './pages/StudentDashboard/Notifications';
-// import ProfileSettingsStudent from './pages/StudentDashboard/ProfileSettings';
-// import ProgressAnalytics from './pages/StudentDashboard/ProgressAnalytics';
-
-// function App() {
-//   return (
-//     <Router>
-//       <Routes>
-//         <Route path="/login" element={<Login/>}/>
-
-//         {/* Admin Routes (/admin/) */}
-//         <Route path="/admin/" element={<AdminHome />} />
-//         <Route path="/admin/courses" element={<CourseManagement />} />
-//         <Route path="/admin/moderation" element={<ContentModeration />} />
-//         <Route path="/admin/ai" element={<AIManager />} />
-//         <Route path="/admin/analytics" element={<AnalyticsReports />} />
-//         <Route path="/admin/notifications" element={<NotificationsMgt />} />
-//         <Route path="/admin/users" element={<UserManagement />} />
-//         <Route path="/admin/logs" element={<SystemLogs />} />
-//         <Route path="/admin/settings" element={<AdminSettings />} />
-
-//         {/* Faculty Routes (fdashboard/) */}
-//         <Route path="/fdashboard/" element={<FacultyHome />} />
-//         <Route path="/fdashboard/ai-assistant" element={<AIAssistant />} />
-//         <Route path="/fdashboard/analytics" element={<Analytics />} />
-//         <Route path="/fdashboard/assessments" element={<AssignmentAssess />} />
-//         <Route path="/fdashboard/library" element={<ContentLibrary />} />
-//         <Route path="/fdashboard/lecture-center" element={<LectureCenter />} />
-//         <Route path="/fdashboard/recorder" element={<LectureRecorder />} />
-//         <Route path="/fdashboard/live" element={<LiveClass />} />
-//         <Route path="/fdashboard/messages" element={<MessagesAnnounce />} />
-//         <Route path="/fdashboard/courses" element={<MyCoursesFaculty />} />
-//         <Route path="/fdashboard/settings" element={<ProfileSettingsFaculty />} />
-//         <Route path="/fdashboard/students" element={<StudentManagement />} />
-
-//         {/* Student Routes (sdashboard/) */}
-//         <Route path="/sdashboard/" element={<StudentHome />} />
-//         <Route path="/sdashboard/courses" element={<MyCoursesStudent />} />
-//         <Route path="/sdashboard/library" element={<LectureLibrary />} />
-//         <Route path="/sdashboard/notes" element={<AINotes />} />
-//         <Route path="/sdashboard/quiz" element={<AIQuiz />} />
-//         <Route path="/sdashboard/tutor" element={<AITutor />} />
-//         <Route path="/sdashboard/assignments" element={<AssignmentsStudent />} />
-//         <Route path="/sdashboard/notifications" element={<NotificationsStudent />} />
-//         <Route path="/sdashboard/settings" element={<ProfileSettingsStudent />} />
-//         <Route path="/sdashboard/progress" element={<ProgressAnalytics />} />
-
-//         {/* Default fallback */}
-//         <Route path="*" element={<Navigate to="/login" />} />
-//       </Routes>
-//     </Router>
-//   );
-// }
-
-// export default App;
-
-
-
-import { useState } from 'react';
+import { lazy, Suspense, useEffect, useState } from 'react';
+import { Routes, Route, Navigate, useNavigate } from 'react-router-dom';
 import Login from './pages/Login';
 import ForgotPassword from './pages/ForgotPassword';
-import AdminDashboard from './pages/AdminDashboard/AdminLayout';
-import TeacherDashboard from './pages/FacultyDashboard/FacultyLayout';
-import StudentDashboard from './pages/StudentDashboard/StudentLayout';
-import LecturesArchive from './pages/LecturesArchive';
+import ResetPassword from './pages/ResetPassword';
+import VerifyEmail from './pages/VerifyEmail';
+import api, { apiRequest } from './services/api';
+
+const AdminDashboard = lazy(() => import('./pages/AdminDashboard/AdminLayout'));
+const TeacherDashboard = lazy(() => import('./pages/FacultyDashboard/FacultyLayout'));
+const StudentDashboard = lazy(() => import('./pages/StudentDashboard/StudentLayout'));
+
+// Protected Route wrapper — redirects to /login if no auth token
+const ProtectedRoute = ({ children, allowedRoles }) => {
+  const token = localStorage.getItem('token');
+  const role = localStorage.getItem('currentUserRole');
+
+  if (!token || !role) {
+    return <Navigate to="/login" replace />;
+  }
+
+  if (allowedRoles && !allowedRoles.includes(role)) {
+    // Redirect to their own dashboard if role doesn't match
+    const roleRoutes = { admin: '/admin', teacher: '/fdashboard', student: '/sdashboard' };
+    return <Navigate to={roleRoutes[role] || '/login'} replace />;
+  }
+
+  return children;
+};
 
 function App() {
-  const [view, setView] = useState('login');
-  const [user, setUser] = useState(null);
+  const [user, setUser] = useState(() => {
+    const token = localStorage.getItem('token');
+    const role = localStorage.getItem('currentUserRole');
+    const name = localStorage.getItem('currentUserName');
+    return token && role && name ? { role, name } : null;
+  });
+  const navigate = useNavigate();
+  useEffect(() => {
+    apiRequest('/site').then(settings => { if (settings.siteTitle) document.title = settings.siteTitle; }).catch(() => {});
+    const signedOut = () => {
+      setUser(null);
+      navigate('/login', { replace: true });
+    };
+    const otherTab = event => {
+      if (event.key === 'token' || event.key === null) window.location.reload();
+    };
+    window.addEventListener('vidyastra-session-ended', signedOut);
+    window.addEventListener('storage', otherTab);
+    return () => {
+      window.removeEventListener('vidyastra-session-ended', signedOut);
+      window.removeEventListener('storage', otherTab);
+    };
+  }, [navigate]);
 
-  const [lectures, setLectures] = useState([]);
+  const handleLogin = (role, name) => {
+    setUser({ role, name });
+    // Navigate to the correct dashboard after login
+    const roleRoutes = { admin: '/admin', teacher: '/fdashboard', student: '/sdashboard' };
+    navigate(roleRoutes[role] || '/sdashboard', { replace: true });
+  };
 
-  const handleLogin = (role, name) => { setUser({ role, name }); setView('dashboard'); };
-  const handleLogout = () => { setUser(null); setView('login'); };
-  const handleNavigate = (v) => setView(v);
+  const handleLogout = async () => {
+    try {
+      await api.logout();
+    } catch (err) {
+      console.warn("Logout endpoint returned error or was offline:", err.message);
+    }
+    setUser(null);
+    navigate('/login', { replace: true });
+  };
+
+  const handleNavigate = (v) => {
+    if (v === 'forgot') navigate('/forgot-password');
+    else if (v === 'login') navigate('/login');
+    else if (v === 'archive') navigate('/archive');
+    else if (v === 'dashboard') {
+      const role = user?.role || localStorage.getItem('currentUserRole');
+      const roleRoutes = { admin: '/admin', teacher: '/fdashboard', student: '/sdashboard' };
+      navigate(roleRoutes[role] || '/login');
+    }
+  };
 
   return (
     <div className="app-container">
-      {view === 'login' && <Login onLogin={handleLogin} onNavigate={handleNavigate} />}
-      {view === 'forgot' && <ForgotPassword onNavigate={handleNavigate} />}
+      <Suspense fallback={<p role="status">Loading page…</p>}>
+      <Routes>
+        {/* Public Routes */}
+        <Route path="/login" element={
+          user && localStorage.getItem('token') ? <Navigate to={
+            user.role === 'admin' ? '/admin' :
+            user.role === 'teacher' ? '/fdashboard' : '/sdashboard'
+          } replace /> : <Login onLogin={handleLogin} onNavigate={handleNavigate} />
+        } />
+        <Route path="/forgot-password" element={
+          <ForgotPassword onNavigate={handleNavigate} />
+        } />
+        <Route path="/reset-password" element={<ResetPassword onNavigate={handleNavigate} onReset={() => setUser(null)} />} />
+        <Route path="/verify-email" element={<VerifyEmail onNavigate={handleNavigate} />} />
 
-      {view === 'dashboard' && user?.role === 'admin' && (
-        <AdminDashboard user={user} onLogout={handleLogout} />
-      )}
-      {view === 'dashboard' && user?.role === 'teacher' && (
-        <TeacherDashboard user={user} onLogout={handleLogout} />
-      )}
-      {view === 'dashboard' && user?.role === 'student' && (
-        <StudentDashboard user={user} onLogout={handleLogout} />
-      )}
+        {/* Admin Routes */}
+        <Route path="/admin/*" element={
+          <ProtectedRoute allowedRoles={['admin']}>
+            <AdminDashboard user={user} onLogout={handleLogout} />
+          </ProtectedRoute>
+        } />
 
-      {view === 'archive' && (
-        <LecturesArchive user={user} onLogout={handleLogout} onNavigate={handleNavigate} lectures={lectures} />
-      )}
+        {/* Faculty Routes */}
+        <Route path="/fdashboard/*" element={
+          <ProtectedRoute allowedRoles={['teacher']}>
+            <TeacherDashboard user={user} onLogout={handleLogout} />
+          </ProtectedRoute>
+        } />
+
+        {/* Student Routes */}
+        <Route path="/sdashboard/*" element={
+          <ProtectedRoute allowedRoles={['student']}>
+            <StudentDashboard user={user} onLogout={handleLogout} />
+          </ProtectedRoute>
+        } />
+
+        {/* Lectures Archive */}
+        <Route path="/archive" element={
+          <ProtectedRoute allowedRoles={['student', 'teacher']}>
+            <Navigate replace to={localStorage.getItem('currentUserRole') === 'teacher' ? '/fdashboard/archive' : '/sdashboard/archive'} />
+          </ProtectedRoute>
+        } />
+
+        {/* Default — redirect to login */}
+        <Route path="*" element={<Navigate to="/login" replace />} />
+      </Routes>
+      </Suspense>
     </div>
   );
 }

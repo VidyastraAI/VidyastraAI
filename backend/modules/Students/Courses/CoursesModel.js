@@ -52,6 +52,9 @@ const CoursesSchema = new mongoose.Schema(
         default:""
     },
 
+    classKey: String,
+    completedAt: Date,
+    attendance: { type: Number, min: 0, max: 100 },
     progress:{
         type:Number,
         default:0,
@@ -60,6 +63,7 @@ const CoursesSchema = new mongoose.Schema(
     },
 
     materials:[MaterialSchema],
+    watchedLectures: { type: [mongoose.Schema.Types.ObjectId], default: undefined },
 
     status:{
         type:String,
@@ -71,6 +75,9 @@ const CoursesSchema = new mongoose.Schema(
 {
     timestamps:true
 });
+
+CoursesSchema.index({ studentId: 1, courseCode: 1 }, { unique: true, partialFilterExpression: { classKey: { $type: 'string' } } });
+CoursesSchema.index({ courseCode: 1, studentId: 1 });
 
 module.exports = mongoose.model(
     "StudentsCourses",

@@ -54,6 +54,8 @@ class LectureTranscriber:
                 }
             )
 
+        from ai.runtime_controls import runtime
+        runtime.record_call("whisper")
         return {
             "language": info.language,
             "language_probability": info.language_probability,
@@ -261,8 +263,32 @@ def process_audio(
         exist_ok=True
     )
 
+    if not audio_path or not os.path.exists(audio_path):
+        empty_transcript = {
+            "language": "en",
+            "language_probability": 1.0,
+            "duration": 0.0,
+            "segments": []
+        }
+        json_file = os.path.join(transcript_dir, "silent_lecture.json")
+        txt_file = os.path.join(transcript_dir, "silent_lecture.txt")
+        srt_file = os.path.join(subtitle_dir, "silent_lecture.srt")
+        with open(json_file, "w", encoding="utf-8") as f:
+            json.dump(empty_transcript, f, indent=4)
+        with open(txt_file, "w", encoding="utf-8") as f:
+            f.write("")
+        with open(srt_file, "w", encoding="utf-8") as f:
+            f.write("")
+        return {
+            "json": json_file,
+            "text": txt_file,
+            "subtitle": srt_file,
+            "chunks": 0,
+            "language": "en"
+        }
+
     transcriber = LectureTranscriber(
-        model_size="base"
+        model_size="tiny"
     )
 
     transcript = transcriber.transcribe(

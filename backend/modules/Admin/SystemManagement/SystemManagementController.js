@@ -1,147 +1,40 @@
-const SystemManagement = require("./SystemManagementModel");
+const mongoose = require('mongoose');
+const SystemManagement = require('./SystemManagementModel');
+const { Audit } = require('./auditMiddleware');
+const { resources } = require('./health');
+const { makeBackupService } = require('./backupSchedule');
+const ai = require('../../../common/utils/aiClient');
+const AppError = require('../../../common/utils/AppError');
+const backups = makeBackupService({ settings: SystemManagement, db: () => mongoose.connection.db });
 
-// @desc    Get System Management Settings
-// @route   GET /api/admin/system
-// @access  Private/Admin
-const getSystemManagement = async (req, res, next) => {
-    try {
-
-        let system = await SystemManagement.findOne({});
-
-        if (!system) {
-            system = new SystemManagement();
-            await system.save();
-        }
-
-        res.status(200).json(system);
-
-    } catch (err) {
-        next(err);
-    }
+exports.getSystemManagement = async (req, res) => {
+  const [settings, usage, stats, events] = await Promise.all([
+    SystemManagement.findOne({}).lean(), resources(),
+    mongoose.connection.db.command({ dbStats: 1 }).catch(() => null),
+    Audit.find({}).sort({ at: -1 }).limit(100).lean()
+  ]);
+  res.json({ ...(settings || {}), cpuUsage: usage.cpuUsage === null ? 'Unknown' : usage.cpuUsage + '%',
+    memoryUsage: usage.memoryUsage + '%', serverStatus: 'Online',
+    databaseStatus: mongoose.connection.readyState === 1 ? 'Connected' : 'Disconnected',
+    storageUsed: stats ? ((stats.dataSize + stats.indexSize) / 1048576).toFixed(2) + ' MB' : 'Unknown',
+    events: events.reverse() });
 };
 
-// @desc    Update System Management Settings
-// @route   PUT /api/admin/system
-// @access  Private/Admin
-const updateSystemManagement = async (req, res, next) => {
-    try {
-
-        let system = await SystemManagement.findOne({});
-
-        if (!system) {
-            system = new SystemManagement();
-        }
-
-        const {
-            maintenanceMode,
-            backupFrequency,
-            lastBackup,
-            autoBackup,
-            logRetentionDays,
-            cacheEnabled,
-            maxUploadSize,
-            serverStatus,
-            databaseStatus,
-            storageUsed,
-            cpuUsage,
-            memoryUsage
-        } = req.body;
-
-        if (maintenanceMode !== undefined)
-            system.maintenanceMode = maintenanceMode;
-
-        if (backupFrequency !== undefined)
-            system.backupFrequency = backupFrequency;
-
-        if (lastBackup !== undefined)
-            system.lastBackup = lastBackup;
-
-        if (autoBackup !== undefined)
-            system.autoBackup = autoBackup;
-
-        if (logRetentionDays !== undefined)
-            system.logRetentionDays = logRetentionDays;
-
-        if (cacheEnabled !== undefined)
-            system.cacheEnabled = cacheEnabled;
-
-        if (maxUploadSize !== undefined)
-            system.maxUploadSize = maxUploadSize;
-
-        if (serverStatus !== undefined)
-            system.serverStatus = serverStatus;
-
-        if (databaseStatus !== undefined)
-            system.databaseStatus = databaseStatus;
-
-        if (storageUsed !== undefined)
-            system.storageUsed = storageUsed;
-
-        if (cpuUsage !== undefined)
-            system.cpuUsage = cpuUsage;
-
-        if (memoryUsage !== undefined)
-            system.memoryUsage = memoryUsage;
-
-        const savedSystem = await system.save();
-
-        res.status(200).json({
-            success: true,
-            message: "System settings updated successfully.",
-            system: savedSystem
-        });
-
-    } catch (err) {
-        next(err);
-    }
+exports.updateSystemManagement = async (req, res) => {
+  const changes = {};
+  for (const key of ['maintenanceMode', 'backupFrequency', 'autoBackup', 'logRetentionDays', 'cacheEnabled', 'maxUploadSize'])
+    if (req.body[key] !== undefined) changes[key] = req.body[key];
+  if (changes.autoBackup !== undefined && typeof changes.autoBackup !== 'boolean') throw new AppError('Choose whether to enable automatic backups.', 400);
+  if (changes.autoBackup === true) changes.backupScheduleSince = new Date();
+  if (changes.autoBackup === false) changes.backupScheduleSince = null;
+  const system = await SystemManagement.findOneAndUpdate({}, { $set: changes }, { upsert: true, new: true, runValidators: true });
+  res.json({ success: true, system });
 };
 
-// @desc    Run System Backup
-// @route   POST /api/admin/system/backup
-// @access  Private/Admin
-const runBackup = async (req, res, next) => {
-    try {
-
-        let system = await SystemManagement.findOne({});
-
-        if (!system) {
-            system = new SystemManagement();
-        }
-
-        system.lastBackup = new Date();
-
-        await system.save();
-
-        res.status(200).json({
-            success: true,
-            message: "System backup completed successfully.",
-            lastBackup: system.lastBackup
-        });
-
-    } catch (err) {
-        next(err);
-    }
+exports.startBackupSchedule = backups.start;
+exports.runBackup = async (req, res) => {
+  const result = await backups.run();
+  res.json({ success: true, ...result, message: 'Database, uploads, and AI output backup saved as ' + result.filename });
 };
 
-// @desc    Clear Cache
-// @route   POST /api/admin/system/cache
-// @access  Private/Admin
-const clearCache = async (req, res, next) => {
-    try {
-
-        res.status(200).json({
-            success: true,
-            message: "Application cache cleared successfully."
-        });
-
-    } catch (err) {
-        next(err);
-    }
-};
-
-module.exports = {
-    getSystemManagement,
-    updateSystemManagement,
-    runBackup,
-    clearCache
-};
+exports.clearCache = async (req, res) => res.json(await ai.request('runtime/flush', {}, 5000));

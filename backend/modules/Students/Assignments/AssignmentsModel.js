@@ -38,6 +38,7 @@ const AssignmentSchema = new mongoose.Schema(
         type:String,
         default:""
     },
+    submittedAt: Date,
 
     marks:{
         type:Number,
@@ -63,6 +64,8 @@ const AssignmentSchema = new mongoose.Schema(
 {
     timestamps:true
 });
+
+AssignmentSchema.index({ course: 1, status: 1 });
 
 module.exports = mongoose.model(
     "StudentsAssignments",

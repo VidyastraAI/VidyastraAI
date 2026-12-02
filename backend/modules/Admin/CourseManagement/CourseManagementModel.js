@@ -31,6 +31,10 @@ const courseSchema = new mongoose.Schema({
     required: true,
     trim: true
   },
+  classKey: { type: String, index: true },
+  catalogCode: String,
+  academicTerm: String,
+  section: String,
   semester: {
     type: String,
     trim: true
@@ -43,6 +47,7 @@ const courseSchema = new mongoose.Schema({
     type: String,
     trim: true
   },
+  instructorId: { type: mongoose.Schema.Types.ObjectId, ref: 'User', index: true },
   enrollments: {
     type: Number,
     default: 0

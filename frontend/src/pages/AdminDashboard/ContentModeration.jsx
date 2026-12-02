@@ -1,5 +1,5 @@
-import React from 'react';
 import { ShieldCheck } from 'lucide-react';
+import { mediaUrl } from '../../services/api';
 
 const ContentModeration = ({
   moderationQueue,
@@ -13,8 +13,8 @@ const ContentModeration = ({
         <span>Pending Syllabus Material Moderation</span>
       </div>
 
-      <div className="premium-table-container">
-        <table className="premium-table">
+      <div className="premium-table-container mobile-cards-table">
+        <table className="premium-table" role="table">
           <thead>
             <tr>
               <th>Material Resource Name</th>
@@ -31,7 +31,7 @@ const ContentModeration = ({
               <tr>
                 <td colSpan={7} style={{ textAlign: 'center', padding: '48px' }}>
                   <div style={{ color: '#10B981', fontSize: '24px', marginBottom: '8px' }}>✓</div>
-                  <strong style={{ color: 'var(--text)' }}>All materials approved!</strong>
+                  <strong style={{ color: 'var(--text)' }}>Review queue is empty</strong>
                   <p style={{ margin: '4px 0 0 0', color: 'var(--text-muted)', fontSize: '13px' }}>
                     No classroom syllabus materials are waiting in the staging queue.
                   </p>
@@ -40,19 +40,19 @@ const ContentModeration = ({
             ) : (
               moderationQueue.map((item) => (
                 <tr key={item._id || item.id}>
-                  <td>
-                    <strong style={{ color: 'var(--text)' }}>{item.title}</strong>
+                  <td data-label="Material" data-mobile-primary="true">
+                    {item.resourceUrl ? <a href={mediaUrl(item.resourceUrl)} target="_blank" rel="noreferrer">{item.title}</a> : <strong>{item.title}</strong>}
                   </td>
-                  <td>
+                  <td data-label="Type">
                     <span style={{ fontSize: '12px', padding: '2px 6px', borderRadius: '4px', backgroundColor: '#F8FAFC', border: '1px solid var(--border)' }}>
                       {item.type}
                     </span>
                   </td>
-                  <td><strong style={{ color: 'var(--primary)' }}>{item.course}</strong></td>
-                  <td>{item.submittedBy}</td>
-                  <td>{item.date ? new Date(item.date).toLocaleDateString() : ''}</td>
-                  <td style={{ color: 'var(--text-muted)' }}>{item.size}</td>
-                  <td style={{ textAlign: 'right' }}>
+                  <td data-label="Course"><strong style={{ color: 'var(--primary)' }}>{item.course}</strong></td>
+                  <td data-label="Uploaded by">{item.submittedBy}</td>
+                  <td data-label="Submitted">{item.date ? new Date(item.date).toLocaleDateString() : ''}</td>
+                  <td data-label="File size" style={{ color: 'var(--text-muted)' }}>{item.size}</td>
+                  <td data-label="Actions" data-mobile-action="true" style={{ textAlign: 'right' }}>
                     <button 
                       className="btn-primary-rect" 
                       style={{ padding: '6px 12px', fontSize: '12px', backgroundColor: '#10B981' }}

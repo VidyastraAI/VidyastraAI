@@ -1,0 +1,14 @@
+.academic-panel { margin: 16px 0; padding: 18px 20px; border: 1px solid var(--border); border-radius: 10px; background: var(--surface, white); }
+.academic-panel h3 { margin: 0 0 10px; }
+.academic-panel details { padding: 10px 0; border-top: 1px solid var(--border); }
+.academic-panel summary { cursor: pointer; font-weight: 600; }
+.academic-panel form, .academic-panel ul { margin-top: 14px; }
+.academic-panel li { margin-bottom: 8px; }
+.academic-grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(190px, 100%), 1fr)); gap: 12px; }
+.academic-grid label, .academic-checks legend { font-weight: 600; font-size: 13px; }
+.academic-grid input, .academic-grid select { display: block; margin-top: 6px; }
+.academic-checks { min-width: 0; max-height: 240px; overflow-y: auto; border: 1px solid var(--border, #d6dce5); padding: 10px 12px; margin: 14px 0; border-radius: 8px; }
+.academic-checks strong { font-size: 13px; display: block; margin: 6px 0; }
+.academic-checks label { display: flex; align-items: baseline; gap: 8px; padding: 4px 0; font-size: 14px; cursor: pointer; }
+.academic-checks input { width: auto; }
+.academic-hint { color: var(--text-muted); font-size: 13px; line-height: 1.5; margin: 8px 0 12px; }

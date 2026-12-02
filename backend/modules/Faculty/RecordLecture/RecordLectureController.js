@@ -1,86 +1,49 @@
-const RecordLecture = require("./RecordLectureModel");
+const RecordLecture = require('./RecordLectureModel');
+const findFacultyCourses = require('../../../common/utils/facultyCourses');
+const AppError = require('../../../common/utils/AppError');
 
-// Get all recordings
+function ownRecording(req) {
+  if (!/^[a-f0-9]{24}$/i.test(req.params.id)) throw new AppError('Invalid recording ID.', 400);
+  return { _id: req.params.id, facultyId: req.user.id };
+}
+
 exports.getAllRecordings = async (req, res) => {
-    try {
-        const recordings = await RecordLecture.find();
-        res.status(200).json(recordings);
-    } catch (err) {
-        res.status(500).json({ message: err.message });
-    }
+  res.json(await RecordLecture.find({ facultyId: req.user.id }).sort({ createdAt: -1 }));
 };
 
-// Get recording by ID
 exports.getRecordingById = async (req, res) => {
-    try {
-        const recording = await RecordLecture.findById(req.params.id);
-
-        if (!recording)
-            return res.status(404).json({ message: "Recording not found" });
-
-        res.status(200).json(recording);
-
-    } catch (err) {
-        res.status(500).json({ message: err.message });
-    }
+  const recording = await RecordLecture.findOne(ownRecording(req));
+  if (!recording) throw new AppError('Recording not found.', 404);
+  res.json(recording);
 };
 
-// Start recording
 exports.startRecording = async (req, res) => {
-    try {
-
-        const recording = new RecordLecture(req.body);
-
-        await recording.save();
-
-        res.status(201).json(recording);
-
-    } catch (err) {
-
-        res.status(500).json({ message: err.message });
-
-    }
+  const { course, topic, quality, microphone } = req.body;
+  if (typeof course !== 'string' || typeof topic !== 'string' || !topic.trim() || topic.length > 200
+      || (quality !== undefined && !['480p', '720p', '1080p'].includes(quality))) {
+    throw new AppError('Select a course, topic and supported quality.', 400);
+  }
+  const [owned] = await findFacultyCourses(req.user, { code: course });
+  if (!owned) throw new AppError('Select a course you teach.', 403);
+  res.status(201).json(await RecordLecture.create({
+    facultyId: req.user.id, course: owned.code, topic: topic.trim(), quality, microphone: microphone !== false
+  }));
 };
 
-// Stop recording
 exports.stopRecording = async (req, res) => {
-    try {
-
-        const recording = await RecordLecture.findByIdAndUpdate(
-            req.params.id,
-            {
-                recordingStatus: "Stopped"
-            },
-            {
-                new: true
-            }
-        );
-
-        if (!recording)
-            return res.status(404).json({ message: "Recording not found" });
-
-        res.status(200).json(recording);
-
-    } catch (err) {
-
-        res.status(500).json({ message: err.message });
-
-    }
+  const scope = ownRecording(req);
+  const recording = await RecordLecture.findOne(scope);
+  if (!recording) throw new AppError('Recording not found.', 404);
+  if (recording.recordingStatus === 'Recording') {
+    await RecordLecture.updateOne({ ...scope, recordingStatus: 'Recording' }, {
+      recordingStatus: 'Stopped', duration: Math.max(0, Math.round((Date.now() - recording.createdAt.getTime()) / 1000))
+    });
+  }
+  res.json(await RecordLecture.findOne(scope));
 };
 
-// Delete recording
 exports.deleteRecording = async (req, res) => {
-    try {
-
-        await RecordLecture.findByIdAndDelete(req.params.id);
-
-        res.status(200).json({
-            message: "Recording deleted successfully"
-        });
-
-    } catch (err) {
-
-        res.status(500).json({ message: err.message });
-
-    }
+  const recording = await RecordLecture.findOneAndDelete(ownRecording(req));
+  if (!recording) throw new AppError('Recording not found.', 404);
+  res.json({ message: 'Recording deleted.' });
 };

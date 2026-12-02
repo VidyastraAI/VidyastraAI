@@ -16,6 +16,10 @@ import json
 from pathlib import Path
 
 
+class NoVideoText(ValueError):
+    """The video contains neither usable narration nor readable slides."""
+
+
 class KnowledgeFusionEngine:
 
     def __init__(self):
@@ -131,19 +135,14 @@ class KnowledgeFusionEngine:
         visual_context
     ):
 
+        if not transcript_text.strip() and not any(item["ocr"].strip() or item["analysis"].strip() for item in visual_context):
+            return ""
         combined = []
 
-        combined.append(
-            "===== LECTURE TRANSCRIPT =====\n"
-        )
-
-        combined.append(
-            transcript_text
-        )
-
-        combined.append(
-            "\n\n===== VISUAL CONTENT =====\n"
-        )
+        if transcript_text.strip():
+            combined.extend(["===== LECTURE TRANSCRIPT =====\n", transcript_text])
+        if visual_context:
+            combined.append("\n\n===== VISUAL CONTENT =====\n")
 
         for item in visual_context:
 

@@ -1,5 +1,10 @@
-import React, { useState, useEffect, useRef } from 'react';
-import api from '../../services/api';
+import useMobileDrawer from '../../hooks/useMobileDrawer';
+import useDashboardTab from '../../hooks/useDashboardTab';
+import useLectureLibrary from '../../hooks/useLectureLibrary';
+import LecturesArchive from '../LecturesArchive';
+import { Film } from 'lucide-react';
+import { useState, useEffect, useRef } from 'react';
+import api, { apiRequest } from '../../services/api';
 import { 
   GraduationCap, 
   LayoutDashboard, 
@@ -13,7 +18,6 @@ import {
   Bell, 
   Settings, 
   LogOut, 
-  Check, 
   Menu, 
   X,
   Sparkles
@@ -30,12 +34,61 @@ import AITutor from './AITutor';
 import ProgressAnalytics from './ProgressAnalytics';
 import Notifications from './Notifications';
 import ProfileSettings from './ProfileSettings';
+import CourseMessages from '../FacultyDashboard/CourseMessages';
+
+function mapLecture(l) {
+  return {
+    id: l._id || l.id,
+    topic: l.title, title: l.title,
+    subject: l.subject || l.courseCode || '',
+    duration: l.duration || 'TBA',
+    date: new Date(l.uploadDate).toLocaleDateString(),
+    watched: Boolean(l.watched),
+    resourceUrl: l.resourceUrl,
+    hasAI: l.hasAI,
+    resourceType: l.resourceType,
+    facultyName: l.facultyName || 'Faculty Instructor'
+  };
+}
+
+function quizSummary(quiz) {
+  return {
+    id: quiz._id || quiz.id,
+    title: quiz.title,
+    subject: quiz.subject,
+    questions: quiz.questionCount ?? quiz.questions?.length ?? 0,
+    difficulty: quiz.difficulty,
+    taken: quiz.status === 'Completed',
+    prevScore: `${quiz.obtainedMarks} / ${quiz.totalMarks}`,
+    updatedAt: quiz.updatedAt
+  };
+}
+
+function quizAverage(records) {
+  const completed = records.filter(quiz => quiz.status === 'Completed');
+  const total = completed.reduce((sum, quiz) => sum + (quiz.totalMarks || 0), 0);
+  const obtained = completed.reduce((sum, quiz) => sum + (quiz.obtainedMarks || 0), 0);
+  return total ? `${Math.round(100 * obtained / total)}%` : '—';
+}
+
+function displayMessages(messages = []) {
+  return messages.map(turn => ({
+    sender: turn.role === 'student' ? 'user' : 'ai',
+    text: turn.message,
+    time: new Date(turn.timestamp).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' })
+  }));
+}
+
+const getQuizSummaries = () => apiRequest('/student/quiz?summary=1');
 
 const StudentLayout = ({ user, onLogout }) => {
   // Navigation & UI Layout State
-  const [activeTab, setActiveTab] = useState('dashboard');
+  const [activeTab, setActiveTab] = useDashboardTab('/sdashboard', ['courses','lectures','archive','notes','quiz','assignments','tutor','progress','notifications','settings']);
   const [sidebarOpen, setSidebarOpen] = useState(false);
+  useMobileDrawer(sidebarOpen, setSidebarOpen);
   const [toast, setToast] = useState(null);
+  const [dataError, setDataError] = useState('');
+  const [loadingData, setLoadingData] = useState(true);
 
   // Toast helper
   const triggerToast = (message, type = 'success') => {
@@ -63,25 +116,38 @@ const StudentLayout = ({ user, onLogout }) => {
   const [notifications, setNotifications] = useState([]);
   const unreadNotificationsCount = notifications.filter(n => !n.read).length;
 
-  const markAllNotificationsRead = () => {
-    setNotifications(notifications.map(n => ({ ...n, read: true })));
-    triggerToast("All notifications marked as read!");
+  const markAllNotificationsRead = async () => {
+    try {
+      await api.markStudentNotificationsRead();
+      setNotifications(items => items.map(item => ({ ...item, read: true })));
+    } catch (err) {
+      triggerToast(err.message, 'error');
+    }
   };
 
   // Lecture Library State
-  const [lectures, setLectures] = useState([]);
+  const library = useLectureLibrary(mapLecture);
+  const { items: lectures, setItems: setLectures } = library;
   const [lectureSearch, setLectureSearch] = useState('');
   const [lectureFilter, setLectureFilter] = useState('All');
 
-  const toggleLectureWatched = (id) => {
-    setLectures(prev => prev.map(l => {
-      if (l.id === id) {
-        const nextState = !l.watched;
-        triggerToast(`Marked "${l.topic}" as ${nextState ? 'Watched' : 'Unwatched'}`);
-        return { ...l, watched: nextState };
-      }
-      return l;
-    }));
+  const savingLectures = useRef(new Set());
+  const toggleLectureWatched = async (id) => {
+    const lecture = lectures.find(item => item.id === id);
+    if (!lecture || savingLectures.current.has(id)) return;
+    savingLectures.current.add(id);
+    try {
+      const result = await apiRequest(`/student/lecture-library/${id}/watched`, {
+        method: 'PUT', body: JSON.stringify({ watched: !lecture.watched })
+      });
+      setLectures(items => items.map(item => item.id === id ? { ...item, watched: result.watched } : item));
+      setCourses(items => items.map(item => item.code === result.courseCode ? { ...item, progress: result.progress } : item));
+      triggerToast(`Marked "${lecture.topic}" as ${result.watched ? 'completed' : 'incomplete'}.`);
+    } catch (err) {
+      triggerToast(err.message, 'error');
+    } finally {
+      savingLectures.current.delete(id);
+    }
   };
 
   const watchedLecturesCount = lectures.filter(l => l.watched).length;
@@ -93,71 +159,114 @@ const StudentLayout = ({ user, onLogout }) => {
   // AI Notes State
   const [notes, setNotes] = useState([]);
   const [expandedNoteId, setExpandedNoteId] = useState(null);
+  const [selectedAILectureId, setSelectedAILectureId] = useState('');
 
-  const handleDownloadNote = (title) => {
-    triggerToast(`Initializing AI packaging...`);
-    setTimeout(() => {
-      const textContent = `# Study Guide: ${title}\n\nGenerated by Vidyastra AI\nDate: ${new Date().toLocaleDateString()}\n\nKey Concepts:\n1. Core Definitions\n2. Implementation Details\n3. Examples & Practice Tasks\n\nStudy hard!`;
-      const blob = new Blob([textContent], { type: 'text/markdown' });
-      const url = URL.createObjectURL(blob);
-      const a = document.createElement('a');
-      a.href = url;
-      a.download = `${title.toLowerCase().replace(/[^a-z0-9]+/g, '_')}_notes.md`;
-      document.body.appendChild(a);
-      a.click();
-      document.body.removeChild(a);
-      URL.revokeObjectURL(url);
-      triggerToast(`Successfully downloaded notes!`);
-    }, 1200);
+  const openLectureNotes = (lectureId) => {
+    setSelectedAILectureId(lectureId || '');
+    setActiveTab('notes');
+  };
+
+  const handleDownloadNote = (note) => {
+    const file = new Blob([`# ${note.title}\n\n${note.summary || ''}\n`], { type: 'text/markdown' });
+    const url = URL.createObjectURL(file);
+    const link = document.createElement('a');
+    link.href = url;
+    link.download = `${note.title.toLowerCase().replace(/[^a-z0-9]+/g, '_')}_notes.md`;
+    link.click();
+    setTimeout(() => URL.revokeObjectURL(url), 1000);
   };
 
   // AI Quiz State
   const [practiceQuizzes, setPracticeQuizzes] = useState([]);
+  const [activeLiveQuizzes, setActiveLiveQuizzes] = useState([]);
+  const [quizScorePoints, setQuizScorePoints] = useState('—');
+  const [assignments, setAssignments] = useState([]);
+
+  // Check live quizzes from active timetable / teacher push
+  useEffect(() => {
+    if (activeTab !== 'dashboard' && activeTab !== 'quiz') return undefined;
+    let cancelled = false;
+    let checking = false;
+    const checkLiveQuizzes = async () => {
+      if (document.hidden || checking) return;
+      checking = true;
+      try {
+        const res = await api.getActiveLiveQuizzes();
+        if (!cancelled && res.success) setActiveLiveQuizzes(res.data);
+      } catch (err) {
+        console.warn("Failed to check active live quizzes:", err.message);
+      } finally {
+        checking = false;
+      }
+    };
+
+    checkLiveQuizzes();
+    const interval = setInterval(checkLiveQuizzes, 15000);
+    document.addEventListener('visibilitychange', checkLiveQuizzes);
+    return () => {
+      cancelled = true;
+      clearInterval(interval);
+      document.removeEventListener('visibilitychange', checkLiveQuizzes);
+    };
+  }, [activeTab]);
+
+  const startLiveQuiz = (liveQuiz) => {
+    openQuiz(liveQuiz);
+    setActiveTab('quiz');
+    triggerToast(`Joining live class quiz on ${liveQuiz.title}! ⚡`);
+  };
 
   // Load live database content
   useEffect(() => {
+    let cancelled = false;
     const loadStudentData = async () => {
       try {
-        const profRes = await api.getStudentProfile();
-        if (profRes.success && profRes.data && profRes.data.length > 0) {
+        const results = await Promise.allSettled([
+          api.getStudentProfile(), api.getStudentCourses(), api.getAINotes(),
+          api.getAIAssignment(), api.getStudentNotifications(), getQuizSummaries()
+        ]);
+        if (cancelled) return;
+        const [profRes, coursesRes, notesRes, assignmentsRes, notifRes, quizzesRes] =
+          results.map(result => result.status === 'fulfilled' ? result.value : null);
+        if (results.some(result => result.status === 'rejected')) {
+          setDataError('Some dashboard records could not load. Refresh to try again.');
+        }
+        if (profRes?.success && profRes.data?.length) {
           const fetchedProfile = profRes.data[0];
           setProfile(prev => ({
             ...prev,
             name: fetchedProfile.name || prev.name,
             email: fetchedProfile.email || prev.email,
-            rollNo: fetchedProfile.studentId || prev.rollNo,
+            rollNo: fetchedProfile.rollNo || prev.rollNo,
             degree: fetchedProfile.department || prev.degree,
-            semester: `${fetchedProfile.semester}th Semester` || prev.semester
+            semester: fetchedProfile.semester ? `Semester ${fetchedProfile.semester}` : prev.semester,
+            attendance: fetchedProfile.attendance ?? null,
+            phone: fetchedProfile.phone || '',
+            studyGoal: fetchedProfile.studyGoal || '',
+            studyTime: fetchedProfile.studyTime || '',
+            emailAlerts: fetchedProfile.emailAlerts || false,
+            smsAlerts: fetchedProfile.smsAlerts || false
           }));
         }
 
-        const coursesRes = await api.getStudentCourses();
         if (coursesRes && coursesRes.success && coursesRes.data) {
           const mappedCourses = coursesRes.data.map(c => ({
+            id: c._id,
             code: c.courseCode,
+            status: c.status,
             name: c.courseName,
             progress: c.progress || 0,
             instructor: c.instructor || 'TBA',
+            schedule: c.schedule,
             bgGradient: c.bgGradient || 'from-blue-500 to-indigo-600',
             category: c.category || ''
           }));
           setCourses(mappedCourses);
+          const recorded = coursesRes.data.map(course => course.attendance).filter(Number.isFinite);
+          if (recorded.length) setProfile(prev => ({ ...prev, attendance: Math.round(recorded.reduce((a, b) => a + b, 0) / recorded.length) }));
         }
 
-        const lecturesRes = await api.getStudentLectures();
-        if (lecturesRes && lecturesRes.success && lecturesRes.data) {
-          const mappedLectures = lecturesRes.data.map(l => ({
-            id: l._id || l.id,
-            topic: l.title,
-            subject: l.subject || l.courseCode || '',
-            duration: l.duration || 'TBA',
-            date: new Date(l.uploadDate).toLocaleDateString(),
-            watched: false
-          }));
-          setLectures(mappedLectures);
-        }
 
-        const notesRes = await api.getAINotes();
         if (notesRes && notesRes.success && notesRes.data) {
           const mappedNotes = notesRes.data.map(n => ({
             id: n._id || n.id,
@@ -170,160 +279,195 @@ const StudentLayout = ({ user, onLogout }) => {
           setNotes(mappedNotes);
         }
 
-        const assignmentsRes = await api.getAIAssignment();
         if (assignmentsRes && assignmentsRes.success && assignmentsRes.data) {
           const mappedAssignments = assignmentsRes.data.map(a => ({
             id: a._id || a.id,
             title: a.title,
             subject: a.course,
-            dueDate: new Date(a.dueDate).toLocaleDateString(),
-            points: 100,
+            dueDate: new Date(a.dueDate).toLocaleString([], { dateStyle: 'medium', timeStyle: 'short' }),
+            deadlineStatus: a.deadlineStatus,
+            points: 50,
+            description: a.description,
+            submissionText: a.submissionText,
+            feedback: a.feedback,
+            updatedAt: a.updatedAt,
             status: a.status,
-            grade: a.feedback ? `${a.marks} / 100` : ''
+            grade: a.status === 'Reviewed' ? `${a.marks} / 50` : ''
           }));
           setAssignments(mappedAssignments);
         }
 
-        const notifRes = await api.getStudentNotifications();
         if (notifRes && notifRes.success && notifRes.data) {
           const mappedNotifs = notifRes.data.map(n => ({
             id: n._id || n.id,
+            title: n.title,
             text: n.message || n.text,
-            time: new Date(n.createdAt).toLocaleTimeString(),
-            read: n.status === 'Read'
+            time: new Date(n.createdAt).toLocaleString(),
+            read: n.isRead
           }));
           setNotifications(mappedNotifs);
         }
 
         // Fetch AI quizzes history
-        const quizzesRes = await api.getAIQuiz();
         if (quizzesRes && quizzesRes.success && quizzesRes.data) {
-          const mappedQuizzes = quizzesRes.data.map(q => ({
-            id: q._id || q.id,
-            title: q.title,
-            subject: q.subject,
-            questions: q.questions ? q.questions.length : 0,
-            difficulty: q.difficulty,
-            taken: q.status === 'Completed',
-            prevScore: `${q.obtainedMarks} / ${q.totalMarks}`
-          }));
-          setPracticeQuizzes(mappedQuizzes);
-          // Tally total quiz score points from completed quizzes
-          const totalPoints = quizzesRes.data
-            .filter(q => q.status === 'Completed')
-            .reduce((sum, q) => sum + (q.obtainedMarks || 0), 0);
-          setQuizScorePoints(totalPoints);
+          setPracticeQuizzes(quizzesRes.data.map(quizSummary));
+          setQuizScorePoints(quizAverage(quizzesRes.data));
         }
       } catch (err) {
-        console.error("Failed to load student data from backend", err);
+        if (!cancelled) setDataError(err.message || 'Could not load the student dashboard.');
+      } finally {
+        if (!cancelled) setLoadingData(false);
       }
     };
 
     loadStudentData();
+    return () => { cancelled = true; };
   }, []);
 
-  const [quizScorePoints, setQuizScorePoints] = useState(0);
   const [aiQuizActive, setAiQuizActive] = useState(false);
-  const [quizTopic, setQuizTopic] = useState('DSA');
+  const [quizTopic, setQuizTopic] = useState('');
   const [quizDifficulty, setQuizDifficulty] = useState('Medium');
   const [quizGenerating, setQuizGenerating] = useState(false);
+  const [quizError, setQuizError] = useState('');
 
   const [activeQuizQuestions, setActiveQuizQuestions] = useState([]);
   const [selectedAnswers, setSelectedAnswers] = useState({});
   const [quizSubmitted, setQuizSubmitted] = useState(false);
+  const [quizSaving, setQuizSaving] = useState(false);
   const [quizScore, setQuizScore] = useState(0);
+  const [savedMarks, setSavedMarks] = useState('');
+  const [activeQuizId, setActiveQuizId] = useState(null);
+  const [activeQuizTitle, setActiveQuizTitle] = useState('');
+
+  function openQuiz(quiz) {
+    const completed = quiz.status === 'Completed';
+    const questions = (quiz.questions || []).map(question => completed
+      ? { ...question, correct: question.options.indexOf(question.correctAnswer) } : question);
+    setActiveQuizQuestions(questions);
+    setActiveQuizId(quiz._id || quiz.id);
+    setActiveQuizTitle(`${quiz.title} · ${quiz.difficulty}`);
+    setSelectedAnswers(completed ? Object.fromEntries(questions.map((question, index) => [
+      index, question.options.indexOf(question.studentAnswer)
+    ])) : {});
+    setQuizSubmitted(completed);
+    setSavedMarks(completed ? `${quiz.obtainedMarks} / ${quiz.totalMarks} points` : '');
+    setQuizScore(completed ? quiz.questions.filter(q => q.studentAnswer && q.studentAnswer === q.correctAnswer).length : 0);
+    setAiQuizActive(true);
+  }
+
+  const resumeQuiz = async id => {
+    setQuizError('');
+    try {
+      const result = await api.getStudentQuiz(id);
+      openQuiz(result.data);
+    } catch (err) {
+      setQuizError(err.message || 'Could not open the saved quiz.');
+    }
+  };
 
   const startAiQuizGeneration = async () => {
+    if (quizGenerating || !quizTopic.trim()) return;
+    setQuizError('');
     setQuizGenerating(true);
     try {
-      const res = await api.getAIQuiz();
-      if (res && res.success && res.data && res.data.length > 0) {
-        const activeQuiz = res.data[0];
-        setActiveQuizQuestions(activeQuiz.questions || []);
-        setSelectedAnswers({});
-        setQuizSubmitted(false);
-        setQuizScore(0);
-        setAiQuizActive(true);
+      const res = await api.generateAIQuiz(quizTopic.trim(), quizDifficulty);
+      if (res && res.success && res.data) {
+        openQuiz(res.data);
+        setPracticeQuizzes(quizzes => [quizSummary(res.data), ...quizzes]);
         triggerToast(`AI generated a customized ${quizDifficulty} quiz on ${quizTopic}! ✦`);
       } else {
-        triggerToast("No quizzes available in the database. Please create one on the backend.", "info");
+        setQuizError('No questions were returned. Try again.');
       }
     } catch (err) {
-      console.error(err);
-      triggerToast("Failed to load AI quiz.", "error");
+      setQuizError(err.message || 'Could not generate the quiz. Try again.');
     } finally {
       setQuizGenerating(false);
     }
   };
 
   const selectAnswer = (questionIndex, optionIndex) => {
-    if (quizSubmitted) return;
+    if (quizSubmitted || quizSaving) return;
     setSelectedAnswers(prev => ({
       ...prev,
       [questionIndex]: optionIndex
     }));
   };
 
-  const handleSubmitQuiz = () => {
+  const handleSubmitQuiz = async () => {
+    if (quizSaving || quizSubmitted || !activeQuizId) return;
     if (Object.keys(selectedAnswers).length < activeQuizQuestions.length) {
-      alert("Please answer all questions before submitting!");
+      setQuizError("Please answer all questions before submitting.");
       return;
     }
-    let correctCount = 0;
-    activeQuizQuestions.forEach((q, idx) => {
-      if (selectedAnswers[idx] === q.correct) {
-        correctCount++;
-      }
-    });
-    const pointsGained = correctCount * 20;
-    setQuizScore(correctCount);
-    setQuizScorePoints(prev => prev + pointsGained);
-    setQuizSubmitted(true);
-    triggerToast(`Quiz Submitted! Correct answers: ${correctCount}/${activeQuizQuestions.length}. Gained ${pointsGained} pts! 🎉`);
+    const answersToSend = activeQuizQuestions.map((q, idx) => ({
+      questionId: q._id || q.id,
+      studentAnswer: q.options[selectedAnswers[idx]]
+    }));
+
+    setQuizSaving(true);
+    setQuizError('');
+    try {
+      const result = await api.submitQuizAnswers(activeQuizId, answersToSend);
+      const graded = new Map(result.questions.map(question => [question._id, question]));
+      setActiveQuizQuestions(activeQuizQuestions.map(question => ({
+        ...question, ...graded.get(question._id || question.id)
+      })));
+      setSelectedAnswers(Object.fromEntries(result.questions.map((question, index) => [index, question.selected])));
+      setQuizScore(result.correctCount);
+      setSavedMarks(`${result.score} / ${result.totalMarks} points`);
+      setActiveLiveQuizzes(quizzes => quizzes.filter(quiz => (quiz._id || quiz.id) !== activeQuizId));
+      setQuizSubmitted(true);
+      triggerToast(`Quiz saved. Score ${result.score}/${result.totalMarks}.`);
+      void getQuizSummaries().then(({ data }) => {
+        setPracticeQuizzes(data.map(quizSummary));
+        setQuizScorePoints(quizAverage(data));
+      }).catch(error => console.error('Could not refresh quiz history', error));
+    } catch (err) {
+      triggerToast(err.message || "Could not save your answers. Try again.", "error");
+    } finally {
+      setQuizSaving(false);
+    }
   };
 
   // Assignments State
-  const [assignments, setAssignments] = useState([]);
-
   const [activeAssignmentSubmit, setActiveAssignmentSubmit] = useState(null);
   const [submissionText, setSubmissionText] = useState('');
+  const [savingAssignment, setSavingAssignment] = useState(false);
 
   const submitAssignmentAction = async () => {
-    if (!submissionText.trim()) {
-      alert("Please write or paste your assignment solution before submitting!");
-      return;
-    }
+    if (!submissionText.trim() || savingAssignment || !activeAssignmentSubmit) return;
+    setSavingAssignment(true);
     try {
-      const res = await api.submitStudentAssignment(activeAssignmentSubmit.id, submissionText);
+      const { data } = await api.submitStudentAssignment(activeAssignmentSubmit.id, submissionText);
       setAssignments(prev => prev.map(a => {
         if (a.id === activeAssignmentSubmit.id) {
-          return { ...a, status: 'Submitted' };
+          return { ...a, status: data.status, deadlineStatus: data.deadlineStatus, submissionText: data.submissionText, updatedAt: data.updatedAt };
         }
         return a;
       }));
       triggerToast(`Assignment "${activeAssignmentSubmit.title}" submitted successfully! 🚀`);
-    } catch (err) {
-      console.error(err);
-      triggerToast("Failed to submit assignment solution", "error");
-    } finally {
       setActiveAssignmentSubmit(null);
       setSubmissionText('');
+    } catch (err) {
+      triggerToast(err.message || "Failed to submit assignment solution", "error");
+    } finally {
+      setSavingAssignment(false);
     }
   };
 
   // AI Tutor State & Ref
-  const [chatMessages, setChatMessages] = useState([
-    { sender: 'ai', text: `Hello ${user?.name || 'Student'}! I am your Vidyastra AI Tutor. ✦\nHow can I help you study today? Ask me any questions about your courses or subjects.`, time: new Date().toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' }) }
-  ]);
+  const [chatMessages, setChatMessages] = useState([]);
   const [chatInput, setChatInput] = useState('');
+  const [chatError, setChatError] = useState('');
   const [aiTyping, setAiTyping] = useState(false);
+  const [loadingChat, setLoadingChat] = useState(false);
+  const pendingReply = useRef(null);
   const chatBottomRef = useRef(null);
 
   const tutorSuggestions = [
-    { label: "Why is Binary Search O(log n)?" },
-    { label: "Can it work on unsorted arrays?" },
-    { label: "What is its space complexity?" },
-    { label: "Show JavaScript code for it" }
+    { label: 'Why is binary search O(log n)?' },
+    { label: 'How do database indexes work?' },
+    { label: 'What happens during a context switch?' }
   ];
 
   const scrollChatToBottom = () => {
@@ -334,46 +478,96 @@ const StudentLayout = ({ user, onLogout }) => {
     scrollChatToBottom();
   }, [chatMessages, aiTyping]);
 
+  const [tutorLectureId, setTutorLectureId] = useState('');
+  const inTutor = activeTab === 'tutor';
+  useEffect(() => {
+    if (!inTutor) return undefined;
+    let cancelled = false;
+    const load = async () => {
+      setLoadingChat(true);
+      try {
+        await pendingReply.current?.catch(() => {});
+        if (cancelled) return;
+        const query = tutorLectureId ? `?lectureId=${encodeURIComponent(tutorLectureId)}` : '';
+        const { data } = await apiRequest(`/student/tutor/current${query}`);
+        if (!cancelled) setChatMessages(displayMessages(data?.messages));
+      } catch (error) {
+        if (!cancelled) setChatError(error.message);
+      } finally {
+        if (!cancelled) setLoadingChat(false);
+      }
+    };
+    void load();
+    return () => { cancelled = true; };
+  }, [inTutor, tutorLectureId]);
+
   const handleSendChatMessage = async (textToSend) => {
-    if (!textToSend.trim()) return;
+    if (!textToSend.trim() || aiTyping || loadingChat || pendingReply.current) return;
 
     const formattedTime = new Date().toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' });
     const userMsg = { sender: 'user', text: textToSend, time: formattedTime };
     setChatMessages(prev => [...prev, userMsg]);
     setChatInput('');
+    setChatError('');
     setAiTyping(true);
 
     try {
-      const res = await api.askAI(textToSend);
-      const replyText = res.answer || res.content || JSON.stringify(res);
-      setChatMessages(prev => [...prev, {
-        sender: 'ai',
-        text: replyText,
-        time: new Date().toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' })
-      }]);
+      pendingReply.current = apiRequest('/student/tutor/ask', {
+        method: 'POST', body: JSON.stringify({ question: textToSend.trim(), lectureId: tutorLectureId || undefined })
+      });
+      const res = await pendingReply.current;
+      setChatMessages(displayMessages(res.data.messages));
     } catch (err) {
-      setChatMessages(prev => [...prev, {
-        sender: 'ai',
-        text: "Sorry, I encountered an issue connecting to the Vidyastra AI backend: " + (err.message || err),
-        time: new Date().toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' })
-      }]);
+      setChatMessages(messages => messages.slice(0, -1));
+      setChatInput(draft => draft || textToSend);
+      setChatError(err.message || 'Could not get an answer. Try again.');
     } finally {
+      pendingReply.current = null;
       setAiTyping(false);
     }
   };
 
-  const handleSaveSettings = (e) => {
+  const handleSaveSettings = async (e) => {
     e.preventDefault();
     triggerToast("Updating profile & settings...");
-    setTimeout(() => {
-      triggerToast("Settings saved successfully!", 'success');
-    }, 1000);
+    
+    try {
+      const res = await api.updateStudentProfile({
+        name: profile.name,
+        phone: profile.phone,
+        studyGoal: profile.studyGoal,
+        studyTime: profile.studyTime,
+        emailAlerts: profile.emailAlerts,
+        smsAlerts: profile.smsAlerts
+      });
+      
+      if (res && res.success) {
+        triggerToast("Settings saved successfully to database!", 'success');
+      } else {
+        triggerToast("Failed to save settings: " + (res.message || "Unknown error"), 'error');
+      }
+    } catch (err) {
+      console.error(err);
+      triggerToast(err.message || "Error connecting to server to save settings", 'error');
+    }
   };
 
   return (
     <div className="vidyastra-container">
       {/* Global CSS Embedded Styles */}
       <style>{`
+        /* ... existing styles ... */
+        .sidebar-overlay {
+          position: fixed;
+          top: 0; left: 0; right: 0; bottom: 0;
+          background: rgba(15, 23, 42, 0.4);
+          backdrop-filter: blur(2px);
+          z-index: 999;
+          display: none;
+        }
+        @media (max-width: 1024px) {
+          .sidebar-overlay.open { display: block; }
+        }
         .vidyastra-container {
           display: flex;
           min-height: 100vh;
@@ -593,6 +787,12 @@ const StudentLayout = ({ user, onLogout }) => {
           .workspace-header { padding: 0 16px; }
           .workspace-content { padding: 20px 16px; }
         }
+        @media (max-width: 768px) {
+          .metrics-grid { grid-template-columns: 1fr !important; }
+          .dashboard-main-grid { grid-template-columns: 1fr !important; }
+          .fancy-table-container { overflow-x: auto; }
+          .vidyastra-container { flex-direction: column; }
+        }
         .gorgeous-card {
           background-color: white;
           border: 1px solid var(--border);
@@ -749,6 +949,18 @@ const StudentLayout = ({ user, onLogout }) => {
           color: white;
           position: relative;
         }
+        /* Fallback for Tailwind CSS Gradients used by course.bgGradient */
+        .bg-gradient-to-br {
+          background-image: linear-gradient(to bottom right, var(--tw-gradient-stops, #3b82f6, #4f46e5));
+        }
+        .from-blue-500 { --tw-gradient-from: #3b82f6; --tw-gradient-stops: var(--tw-gradient-from), var(--tw-gradient-to, rgba(59, 130, 246, 0)); }
+        .to-indigo-600 { --tw-gradient-to: #4f46e5; }
+        .from-emerald-500 { --tw-gradient-from: #10b981; --tw-gradient-stops: var(--tw-gradient-from), var(--tw-gradient-to, rgba(16, 185, 129, 0)); }
+        .to-teal-600 { --tw-gradient-to: #0d9488; }
+        .from-purple-500 { --tw-gradient-from: #a855f7; --tw-gradient-stops: var(--tw-gradient-from), var(--tw-gradient-to, rgba(168, 85, 247, 0)); }
+        .to-pink-600 { --tw-gradient-to: #db2777; }
+        .from-amber-500 { --tw-gradient-from: #f59e0b; --tw-gradient-stops: var(--tw-gradient-from), var(--tw-gradient-to, rgba(245, 158, 11, 0)); }
+        .to-orange-600 { --tw-gradient-to: #ea580c; }
         .course-fancy-body {
           padding: 24px;
           display: flex;
@@ -1066,15 +1278,35 @@ const StudentLayout = ({ user, onLogout }) => {
         }
         .btn-watch-toggle.watched { color: var(--success); background-color: #ECFDF5; }
         .btn-watch-toggle.unwatched { color: var(--text-muted); background-color: #F1F5F9; }
+        .sidebar-overlay {
+          display: none;
+          position: fixed;
+          top: 0;
+          left: 0;
+          right: 0;
+          bottom: 0;
+          background: rgba(0, 0, 0, 0.4);
+          z-index: 40;
+        }
+        @media (max-width: 1024px) {
+          .sidebar-overlay.open { display: block; }
+        }
       `}</style>
 
+      {/* Sidebar Overlay for mobile */}
+      <div 
+        className={`sidebar-overlay ${sidebarOpen ? 'open' : ''}`} 
+        onClick={() => setSidebarOpen(false)}
+      ></div>
+
       {/* Persistent Left-Aligned Sidebar */}
-      <aside className={`sidebar ${sidebarOpen ? 'open' : ''}`}>
+      <aside id="student-dashboard-navigation" className={`sidebar ${sidebarOpen ? 'open' : ''}`}>
         <div className="sidebar-brand">
           <div className="brand-logo-circle">
             <GraduationCap className="text-white h-5 w-5" />
           </div>
           <span className="brand-name">Vidyastra AI</span>
+          <button type="button" className="mobile-sidebar-close" aria-label="Close navigation" onClick={() => setSidebarOpen(false)}><X className="h-5 w-5" /></button>
         </div>
 
         <nav className="sidebar-menu">
@@ -1093,6 +1325,10 @@ const StudentLayout = ({ user, onLogout }) => {
             <span>Lecture Library</span>
           </button>
 
+          <button className={`menu-item ${activeTab === 'archive' ? 'active' : ''}`} onClick={() => { setActiveTab('archive'); setSidebarOpen(false); }}>
+            <Film className="h-4 w-4" />
+            <span>Lecture Archive</span>
+          </button>
           <button className={`menu-item ${activeTab === 'notes' ? 'active' : ''}`} onClick={() => { setActiveTab('notes'); setSidebarOpen(false); }}>
             <FileText className="h-4 w-4" />
             <span>AI Notes</span>
@@ -1149,13 +1385,14 @@ const StudentLayout = ({ user, onLogout }) => {
         {/* Top Header Navigation */}
         <header className="workspace-header">
           <div style={{ display: 'flex', alignItems: 'center', gap: '12px' }}>
-            <button className="mobile-menu-toggle" onClick={() => setSidebarOpen(!sidebarOpen)}>
+            <button type="button" aria-label={sidebarOpen ? "Close navigation" : "Open navigation"} aria-controls="student-dashboard-navigation" aria-expanded={sidebarOpen} className="mobile-menu-toggle" onClick={() => setSidebarOpen(!sidebarOpen)}>
               {sidebarOpen ? <X className="h-6 w-6" /> : <Menu className="h-6 w-6" />}
             </button>
             <h1 className="header-title">
               {activeTab === 'dashboard' && 'Dashboard Overview'}
               {activeTab === 'courses' && 'My Enrolled Courses'}
-              {activeTab === 'lectures' && 'Vidyastra Video Archive'}
+              {activeTab === 'lectures' && 'Lecture library'}
+              {activeTab === 'archive' && 'Lecture archive'}
               {activeTab === 'notes' && 'AI Classroom Summaries'}
               {activeTab === 'quiz' && 'Interactive Assessment Hub'}
               {activeTab === 'assignments' && 'Curriculum Tasks'}
@@ -1190,7 +1427,9 @@ const StudentLayout = ({ user, onLogout }) => {
 
         {/* Workspace Content Scrollable Area */}
         <div className="workspace-content">
-          {activeTab === 'dashboard' && (
+          {dataError && <p role="alert">{dataError}</p>}
+          {loadingData && <p role="status">Loading your student records…</p>}
+          {!loadingData && activeTab === 'dashboard' && (
             <StudentHome 
               profile={profile}
               watchedLecturesCount={watchedLecturesCount}
@@ -1198,10 +1437,16 @@ const StudentLayout = ({ user, onLogout }) => {
               courses={courses}
               lectureProgressPercent={lectureProgressPercent}
               quizScorePoints={quizScorePoints}
+              recentActivity={[
+                ...practiceQuizzes.map(quiz => ({ id: quiz.id, date: quiz.updatedAt, text: `${quiz.taken ? 'Completed' : 'Created'} quiz · ${quiz.title}`, tab: 'quiz' })),
+                ...assignments.map(item => ({ id: item.id, date: item.updatedAt, text: `${item.status} assignment · ${item.title}`, tab: 'assignments' }))
+              ].filter(item => item.date).sort((a, b) => new Date(b.date) - new Date(a.date)).slice(0, 5)}
               setActiveTab={setActiveTab}
               setLectureFilter={setLectureFilter}
               setQuizTopic={setQuizTopic}
               triggerToast={triggerToast}
+              activeLiveQuizzes={activeLiveQuizzes}
+              startLiveQuiz={startLiveQuiz}
             />
           )}
 
@@ -1215,6 +1460,8 @@ const StudentLayout = ({ user, onLogout }) => {
             />
           )}
 
+          {activeTab === 'archive' && <LecturesArchive library={library} />}
+          {library.error && activeTab !== 'archive' && <p role="alert">{library.error} <button onClick={library.refresh}>Reload library</button></p>}
           {activeTab === 'lectures' && (
             <LectureLibrary 
               lectureFilter={lectureFilter}
@@ -1223,11 +1470,15 @@ const StudentLayout = ({ user, onLogout }) => {
               setLectureSearch={setLectureSearch}
               lectures={lectures}
               toggleLectureWatched={toggleLectureWatched}
+              openLectureNotes={openLectureNotes}
             />
           )}
 
           {activeTab === 'notes' && (
             <AINotes 
+              lectures={lectures.filter(lecture => lecture.hasAI)}
+              selectedLectureId={selectedAILectureId}
+              setSelectedLectureId={setSelectedAILectureId}
               notes={notes}
               expandedNoteId={expandedNoteId}
               setExpandedNoteId={setExpandedNoteId}
@@ -1242,13 +1493,21 @@ const StudentLayout = ({ user, onLogout }) => {
               quizDifficulty={quizDifficulty}
               setQuizDifficulty={setQuizDifficulty}
               quizGenerating={quizGenerating}
+              quizError={quizError}
+              quizCourses={courses}
+              activeQuizTitle={activeQuizTitle}
+              resumeQuiz={resumeQuiz}
               startAiQuizGeneration={startAiQuizGeneration}
               aiQuizActive={aiQuizActive}
               setAiQuizActive={setAiQuizActive}
               activeQuizQuestions={activeQuizQuestions}
               selectedAnswers={selectedAnswers}
               quizSubmitted={quizSubmitted}
+              quizSaving={quizSaving}
               quizScore={quizScore}
+              savedMarks={savedMarks}
+              activeLiveQuizzes={activeLiveQuizzes}
+              startLiveQuiz={startLiveQuiz}
               selectAnswer={selectAnswer}
               handleSubmitQuiz={handleSubmitQuiz}
               practiceQuizzes={practiceQuizzes}
@@ -1259,7 +1518,8 @@ const StudentLayout = ({ user, onLogout }) => {
             <Assignments 
               assignments={assignments}
               activeAssignmentSubmit={activeAssignmentSubmit}
-              setActiveAssignmentSubmit={setActiveAssignmentSubmit}
+              setActiveAssignmentSubmit={value => { setActiveAssignmentSubmit(value); setSubmissionText(''); }}
+              savingAssignment={savingAssignment}
               submissionText={submissionText}
               setSubmissionText={setSubmissionText}
               submitAssignmentAction={submitAssignmentAction}
@@ -1268,8 +1528,13 @@ const StudentLayout = ({ user, onLogout }) => {
 
           {activeTab === 'tutor' && (
             <AITutor 
+              lectures={lectures.filter(lecture => lecture.hasAI)}
+              lectureId={tutorLectureId}
+              setLectureId={id => { setChatMessages([]); setChatError(''); setTutorLectureId(id); }}
+              loadingChat={loadingChat}
               chatMessages={chatMessages}
               aiTyping={aiTyping}
+              chatError={chatError}
               chatBottomRef={chatBottomRef}
               tutorSuggestions={tutorSuggestions}
               chatInput={chatInput}
@@ -1288,11 +1553,14 @@ const StudentLayout = ({ user, onLogout }) => {
           )}
 
           {activeTab === 'notifications' && (
+            <>
             <Notifications 
               unreadNotificationsCount={unreadNotificationsCount}
               markAllNotificationsRead={markAllNotificationsRead}
               notifications={notifications}
             />
+            <CourseMessages role="student" courses={courses} />
+            </>
           )}
 
           {activeTab === 'settings' && (

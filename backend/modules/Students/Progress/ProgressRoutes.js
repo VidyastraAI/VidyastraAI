@@ -1,11 +1,8 @@
 const express = require("express");
-
 const router = express.Router();
+const { getProgress } = require("./ProgressController");
+const { protect, authorize } = require("../../../common/middlewares/authMiddleware");
 
-const {
-    getProgress
-} = require("./ProgressController");
-
-router.get("/", getProgress);
+router.get("/", protect, authorize(["student"]), getProgress);
 
 module.exports = router;

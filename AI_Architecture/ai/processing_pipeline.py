@@ -1,575 +1,187 @@
-"""
-processing_pipeline.py
-
-Master AI Pipeline
-
-Flow:
-
-Video
- ↓
-Extract Audio
- ↓
-Transcription
- ↓
-Frame Extraction
- ↓
-Vision Analysis
- ↓
-Knowledge Fusion
- ↓
-Notes
- ↓
-Quiz
- ↓
-Assignments
- ↓
-Flashcards
- ↓
-Chunking
- ↓
-Embeddings
- ↓
-Vector DB
-
-Output:
-Complete Lecture Package
-"""
-
-import os
-import json
 from pathlib import Path
 
-# VIDEO PROCESSOR
-from video_processor.extract_audio import (
-    extract_audio
-)
+# VIDEO PROCESSOR IMPORTS
+from video_processor.extract_audio import extract_audio
+from video_processor.extract_frames import extract_frames
 
-from video_processor.extract_frames import (
-    extract_frames
-)
-
-# AI MODULES
-from ai.transcription import (
-    process_audio
-)
-
-from ai.vision import (
-    VisionAnalyzer
-)
-
-from ai.fusion_engine import (
-    KnowledgeFusionEngine
-)
-
-from ai.notes_generator import (
-    NotesGenerator
-)
-
-from ai.quiz_generator import (
-    QuizGenerator
-)
-
-from ai.assignment_generator import (
-    AssignmentGenerator
-)
-
-from ai.flashcard_generator import (
-    FlashcardGenerator
-)
-
-from ai.vector_store import (
-    LectureVectorStore
-)
+# AI MODULES IMPORTS
+from ai.vision import VisionAnalyzer
+from ai.fusion_engine import KnowledgeFusionEngine, NoVideoText
+from ai.notes_generator import NotesGenerator
+from ai.quiz_generator import QuizGenerator
+from ai.assignment_generator import AssignmentGenerator
+from ai.flashcard_generator import FlashcardGenerator
+from ai.chunker import LectureChunker
 
 
 class VidyastraPipeline:
 
-    def __init__(self):
+    def __init__(self, output_root="outputs"):
+        self.output_root = Path(output_root)
+        self.output_root.mkdir(parents=True, exist_ok=True)
 
-        self.output_root = "outputs"
+    def output_file(self, relative_path):
+        output_file = self.output_root / relative_path
+        output_file.parent.mkdir(parents=True, exist_ok=True)
+        return str(output_file)
 
-        Path(
-            self.output_root
-        ).mkdir(
-            exist_ok=True
-        )
+    def process_video(self, video_path):
+        print("\n[1/9] Extracting Audio...")
+        audio_path = extract_audio(video_path, self.output_root / "audio")
+        print(f"Audio saved: {audio_path}")
 
-    # ----------------------------------
-    # STEP 1
-    # ----------------------------------
-
-    def process_video(
-        self,
-        video_path
-    ):
-
-        print(
-            "\n[1/9] Extracting Audio..."
-        )
-
-        audio_path = extract_audio(
-            video_path
-        )
-
-        print(
-            f"Audio saved: {audio_path}"
-        )
-
-        print(
-            "\n[2/9] Extracting Frames..."
-        )
-
-        frames = extract_frames(
-            video_path
-        )
-
-        print(
-            f"{len(frames)} frames extracted"
-        )
+        print("\n[2/9] Extracting Frames...")
+        frames = extract_frames(video_path, self.output_root / "frames")
+        print(f"{len(frames)} frames extracted")
 
         return audio_path, frames
 
-    # ----------------------------------
-    # STEP 2
-    # ----------------------------------
-
-    def transcribe_audio(
-        self,
-        audio_path
-    ):
-
-        print(
-            "\n[3/9] Running Transcription..."
-        )
-
-        result = process_audio(
-            audio_path
-        )
-
-        print(
-            "Transcription Complete"
-        )
-
+    def transcribe_audio(self, audio_path):
+        print("\n[3/9] Running Transcription...")
+        from ai.transcription import process_audio
+        result = process_audio(audio_path, self.output_root)
+        print("Transcription Complete")
         return result
 
-    # ----------------------------------
-    # STEP 3
-    # ----------------------------------
-
-    def analyze_frames(
-        self,
-        frame_folder
-    ):
-
-        print(
-            "\n[4/9] Running Vision Analysis..."
-        )
-
+    def analyze_frames(self, frame_folder):
+        print("\n[4/9] Running Vision Analysis...")
         analyzer = VisionAnalyzer()
+        results = analyzer.process_frames(frame_folder)
 
-        results = (
-            analyzer.process_frames(
-                frame_folder
-            )
-        )
-
-        os.makedirs(
-            "outputs/vision",
-            exist_ok=True
-        )
-
-        output_file = (
-            "outputs/vision/"
-            "vision_results.json"
-        )
-
-        analyzer.save_results(
-            results,
-            output_file
-        )
-
-        print(
-            "Vision Analysis Complete"
-        )
-
+        output_file = self.output_file("vision/vision_results.json")
+        analyzer.save_results(results, output_file)
+        print("Vision Analysis Complete")
         return output_file
 
-    # ----------------------------------
-    # STEP 4
-    # ----------------------------------
+    def build_knowledge(self, transcript_json, vision_json):
+        print("\n[5/9] Building Knowledge Base...")
+        engine = KnowledgeFusionEngine()
+        transcript = engine.load_transcript(transcript_json) if transcript_json else {"segments": []}
+        vision = engine.load_vision_results(vision_json)
 
-    def build_knowledge(
-        self,
-        transcript_json,
-        vision_json
-    ):
+        knowledge = engine.build_unified_document(transcript, vision)
 
-        print(
-            "\n[5/9] Building Knowledge Base..."
-        )
+        engine.save_knowledge(knowledge, self.output_file("fusion/knowledge.json"))
+        knowledge_file = self.output_file("fusion/knowledge.txt")
+        engine.save_text_version(knowledge, knowledge_file)
+        print("Knowledge Fusion Complete")
+        return knowledge_file
 
-        engine = (
-            KnowledgeFusionEngine()
-        )
+    def extract_video_knowledge(self, video_path, progress=None):
+        if progress is None:
+            def progress(_percent, _message):
+                pass
+        progress(15, "Extracting audio and keyframes.")
+        audio_path, frames = self.process_video(video_path)
+        transcript_json = None
+        if audio_path is not None:
+            progress(35, "Transcribing the lecture.")
+            transcript_json = self.transcribe_audio(audio_path)["json"]
 
-        transcript = (
-            engine.load_transcript(
-                transcript_json
-            )
-        )
+        progress(55, "Analyzing slides." if audio_path is not None else "No audio track. Analyzing slides.")
+        if frames:
+            vision_json = self.analyze_frames(Path(frames[0]).parent)
+        else:
+            vision_json = self.output_file("vision/vision_results.json")
+            Path(vision_json).write_text("[]", encoding="utf-8")
 
-        vision = (
-            engine.load_vision_results(
-                vision_json
-            )
-        )
+        knowledge_file = self.build_knowledge(transcript_json, vision_json)
+        if not Path(knowledge_file).read_text(encoding="utf-8").strip():
+            raise NoVideoText("No speech or readable slide text was found. Upload a video with clear narration or readable slides, or upload the slides as a document.")
+        return knowledge_file
 
-        knowledge = (
-            engine.build_unified_document(
-                transcript,
-                vision
-            )
-        )
-
-        os.makedirs(
-            "outputs/fusion",
-            exist_ok=True
-        )
-
-        engine.save_knowledge(
-            knowledge,
-            "outputs/fusion/knowledge.json"
-        )
-
-        engine.save_text_version(
-            knowledge,
-            "outputs/fusion/knowledge.txt"
-        )
-
-        print(
-            "Knowledge Fusion Complete"
-        )
-
-        return (
-            "outputs/fusion/"
-            "knowledge.txt"
-        )
-
-    # ----------------------------------
-    # STEP 5
-    # ----------------------------------
-
-    def generate_notes(
-        self,
-        knowledge_file
-    ):
-
-        print(
-            "\n[6/9] Generating Notes..."
-        )
-
+    def generate_notes(self, knowledge_file):
+        print("\n[6/9] Generating Notes...")
         generator = NotesGenerator()
+        content = generator.load_knowledge(knowledge_file)
+        if not content.strip():
+            raise ValueError("No spoken transcript or visual slide text could be extracted from the video.")
 
-        content = (
-            generator.load_knowledge(
-                knowledge_file
+        try:
+            notes = generator.generate_detailed_notes(content)
+        except Exception as err:
+            print(f"LLM notes generation fell back to structured summary: {err}")
+            notes = (
+                "# Lecture Study Notes (Extracted Transcript & Slide OCR)\n\n"
+                "Automatic LLM synthesis was temporarily unavailable, so the extracted "
+                "lecture transcript and slide OCR content are presented below:\n\n"
+                f"{content}"
             )
-        )
+        generator.save_output(notes, self.output_file("notes/detailed_notes.txt"))
+        print("Notes Generated")
 
-        os.makedirs(
-            "outputs/notes",
-            exist_ok=True
-        )
-
-        notes = (
-            generator.generate_detailed_notes(
-                content
-            )
-        )
-
-        generator.save_output(
-            notes,
-            "outputs/notes/"
-            "detailed_notes.txt"
-        )
-
-        print(
-            "Notes Generated"
-        )
-
-    # ----------------------------------
-    # STEP 6
-    # ----------------------------------
-
-    def generate_quizzes(
-        self,
-        knowledge_file
-    ):
-
-        print(
-            "\n[7/9] Generating Quiz..."
-        )
-
+    def generate_quizzes(self, knowledge_file):
+        print("\n[7/9] Generating Quiz...")
         generator = QuizGenerator()
+        content = generator.load_knowledge(knowledge_file)
 
-        content = (
-            generator.load_knowledge(
-                knowledge_file
-            )
-        )
+        quiz = generator.generate_mcq_quiz(content)
+        generator.save(quiz, self.output_file("quizzes/mcq.txt"))
+        print("Quiz Generated")
 
-        os.makedirs(
-            "outputs/quizzes",
-            exist_ok=True
-        )
+    def generate_assignments(self, knowledge_file):
+        print("\n[8/9] Generating Assignments...")
+        generator = AssignmentGenerator()
+        content = generator.load_knowledge(knowledge_file)
 
-        quiz = (
-            generator.generate_mcq_quiz(
-                content
-            )
-        )
+        assignment = generator.generate_medium_assignment(content)
+        generator.save(assignment, self.output_file("assignments/assignment.txt"))
+        print("Assignment Generated")
 
-        generator.save(
-            quiz,
-            "outputs/quizzes/mcq.txt"
-        )
+    def generate_flashcards(self, knowledge_file):
+        print("\n[9/9] Generating Flashcards...")
+        generator = FlashcardGenerator()
+        content = generator.load_knowledge(knowledge_file)
 
-        print(
-            "Quiz Generated"
-        )
+        response = generator.generate_flashcards(content)
+        cards = generator.parse_flashcards(response)
 
-    # ----------------------------------
-    # STEP 7
-    # ----------------------------------
+        generator.save_json(cards, self.output_file("flashcards/cards.json"))
+        print(f"{len(cards)} flashcards generated")
 
-    def generate_assignments(
-        self,
-        knowledge_file
-    ):
-
-        print(
-            "\n[8/9] Generating Assignments..."
-        )
-
-        generator = (
-            AssignmentGenerator()
-        )
-
-        content = (
-            generator.load_knowledge(
-                knowledge_file
-            )
-        )
-
-        os.makedirs(
-            "outputs/assignments",
-            exist_ok=True
-        )
-
-        assignment = (
-            generator
-            .generate_medium_assignment(
-                content
-            )
-        )
-
-        generator.save(
-            assignment,
-            "outputs/assignments/"
-            "assignment.txt"
-        )
-
-        print(
-            "Assignment Generated"
-        )
-
-    # ----------------------------------
-    # STEP 8
-    # ----------------------------------
-
-    def generate_flashcards(
-        self,
-        knowledge_file
-    ):
-
-        print(
-            "\n[9/9] Generating Flashcards..."
-        )
-
-        generator = (
-            FlashcardGenerator()
-        )
-
-        content = (
-            generator.load_knowledge(
-                knowledge_file
-            )
-        )
-
-        response = (
-            generator.generate_flashcards(
-                content
-            )
-        )
-
-        cards = (
-            generator.parse_flashcards(
-                response
-            )
-        )
-
-        os.makedirs(
-            "outputs/flashcards",
-            exist_ok=True
-        )
-
-        generator.save_json(
-            cards,
-            "outputs/flashcards/cards.json"
-        )
-
-        print(
-            f"{len(cards)} flashcards generated"
-        )
-
-    # ----------------------------------
-    # STEP 9
-    # ----------------------------------
-
-    def create_vector_db(
-        self,
-        knowledge_file
-    ):
-
-        print(
-            "\n[FINAL] Creating Vector DB..."
-        )
-
-        with open(
-            knowledge_file,
-            "r",
-            encoding="utf-8"
-        ) as f:
-
+    def create_vector_db(self, knowledge_file, collection_name):
+        print(f"\n[FINAL] Creating Vector DB in Collection '{collection_name}'...")
+        
+        # Load and chunk text using Smart Paragraph Chunker
+        chunker = LectureChunker(chunk_size=1000, overlap=200)
+        with open(knowledge_file, "r", encoding="utf-8") as f:
             content = f.read()
+            
+        chunks = chunker.chunk_by_paragraphs(content)
+        
+        # Re-build chunks as simple list of text
+        chunk_texts = [c for c in chunks if c.strip()]
+        if not chunk_texts:
+            raise ValueError("No searchable lecture content was extracted.")
+        
+        # Initialize Vector Store for this specific lecture collection
+        from ai.vector_store import LectureVectorStore
+        store = LectureVectorStore(collection_name=collection_name)
+        # Clear existing to avoid duplicate IDs/stale data
+        store.clear()
+        # Add chunks
+        store.add_chunks(chunk_texts)
+        print("Vector Database Ready")
 
-        chunks = []
+    def run(self, video_path):
+        video_name = Path(video_path).stem
+        # Use lecture video filename (sluggified) as collection name
+        collection_name = "".join(c if c.isalnum() else "_" for c in video_name).lower()
+        
+        knowledge_file = self.extract_video_knowledge(video_path)
 
-        chunk_size = 1000
+        self.generate_notes(knowledge_file)
+        self.generate_quizzes(knowledge_file)
+        self.generate_assignments(knowledge_file)
+        self.generate_flashcards(knowledge_file)
+        self.create_vector_db(knowledge_file, collection_name)
 
-        for i in range(
-            0,
-            len(content),
-            chunk_size
-        ):
+        print("\n================================")
+        print("VIDYASTRA PIPELINE COMPLETE")
+        print("================================")
 
-            chunks.append(
-                content[
-                    i:i + chunk_size
-                ]
-            )
-
-        store = (
-            LectureVectorStore()
-        )
-
-        store.add_chunks(
-            chunks
-        )
-
-        print(
-            "Vector Database Ready"
-        )
-
-    # ----------------------------------
-    # MAIN EXECUTION
-    # ----------------------------------
-
-    def run(
-        self,
-        video_path
-    ):
-
-        audio_path, frames = (
-            self.process_video(
-                video_path
-            )
-        )
-
-        transcript_info = (
-            self.transcribe_audio(
-                audio_path
-            )
-        )
-
-        transcript_json = (
-            transcript_info["json"]
-        )
-
-        frame_folder = os.path.dirname(
-            frames[0]
-        )
-
-        vision_json = (
-            self.analyze_frames(
-                frame_folder
-            )
-        )
-
-        knowledge_file = (
-            self.build_knowledge(
-                transcript_json,
-                vision_json
-            )
-        )
-
-        self.generate_notes(
-            knowledge_file
-        )
-
-        self.generate_quizzes(
-            knowledge_file
-        )
-
-        self.generate_assignments(
-            knowledge_file
-        )
-
-        self.generate_flashcards(
-            knowledge_file
-        )
-
-        self.create_vector_db(
-            knowledge_file
-        )
-
-        print(
-            "\n================================"
-        )
-
-        print(
-            "VIDYASTRA PIPELINE COMPLETE"
-        )
-
-        print(
-            "================================"
-        )
-
-
-# --------------------------------------
-# ENTRY POINT
-# --------------------------------------
 
 if __name__ == "__main__":
-
-    VIDEO_PATH = (
-        "sample_lecture.mp4"
-    )
-
-    pipeline = (
-        VidyastraPipeline()
-    )
-
-    pipeline.run(
-        VIDEO_PATH
-    )
+    VIDEO_PATH = "sample_lecture.mp4"
+    pipeline = VidyastraPipeline()
+    pipeline.run(VIDEO_PATH)
